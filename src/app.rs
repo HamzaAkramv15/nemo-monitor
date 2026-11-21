@@ -1,0 +1,486 @@
+//! Application shell: sidebar, header with level switch, status bar, data plumbing.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use eframe::egui::{self, vec2, Align2, CornerRadius, FontId, Frame, Margin, RichText, Sense, Stroke};
+
+use crate::data::{self, Shared, SharedRef, Slow, Snapshot};
+use crate::history::{self, Sample, UsageStore};
+use crate::report;
+use crate::why::{self, Why};
+use crate::diagnostics::{self, Check, Sev};
+use crate::icons::{self, Icon};
+use crate::level::{self, Level};
+use crate::state::{History, Tab};
+use crate::theme::*;
+use crate::ui::{self, Ctx};
+use crate::widgets::*;
+
+pub struct App {
+    shared: SharedRef,
+    seen_seq: u64,
+    seen_slow: u64,
+    snap: Option<Snapshot>,
+    slow: Slow,
+    hist: History,
+    findings: Vec<Check>,
+    level: Level,
+    tab: Tab,
+    procs: ui::processes::ProcState,
+    perf: ui::performance::PerfState,
+    start: ui::startup::StartState,
+    storage: ui::storage::StorageState,
+    net: ui::network::NetState,
+    diag: ui::diagnostics::DiagState,
+    cleanup: ui::cleanup::CleanupState,
+    hist_ui: ui::history::HistoryState,
+    samples: Vec<Sample>,
+    usage: UsageStore,
+    why: Option<Why>,
+    toast: Option<(String, std::time::Instant, bool)>,
+    shot: Option<(String, std::time::Instant, bool)>,
+}
+
+fn tab_icon(t: Tab) -> Icon {
+    match t {
+        Tab::Overview => Icon::Overview,
+        Tab::Processes => Icon::Processes,
+        Tab::Performance => Icon::Performance,
+        Tab::Startup => Icon::Startup,
+        Tab::Storage => Icon::Storage,
+        Tab::Network => Icon::Network,
+        Tab::Cleanup => Icon::Cleanup,
+        Tab::History => Icon::History,
+        Tab::Diagnostics => Icon::Diagnostics,
+    }
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::theme::apply(&cc.egui_ctx);
+        let shared: SharedRef = Arc::new(Mutex::new(Shared::default()));
+        data::spawn(shared.clone(), Some(cc.egui_ctx.clone()));
+        // Optional start-up overrides (handy for demos and screenshots).
+        let tab = match std::env::var("TASKLENS_TAB").ok().as_deref() {
+            Some("processes") => Tab::Processes,
+            Some("performance") => Tab::Performance,
+            Some("startup") => Tab::Startup,
+            Some("storage") => Tab::Storage,
+            Some("network") => Tab::Network,
+            Some("diagnostics") => Tab::Diagnostics,
+            Some("cleanup") => Tab::Cleanup,
+            Some("history") => Tab::History,
+            _ => Tab::Overview,
+        };
+        let level = match std::env::var("TASKLENS_LEVEL").ok().as_deref() {
+            Some("intermediate") | Some("technical") => Level::Intermediate,
+            Some("advanced") => Level::Advanced,
+            _ => Level::Beginner,
+        };
+        App {
+            shared,
+            seen_seq: 0,
+            seen_slow: 0,
+            snap: None,
+            slow: Slow::default(),
+            hist: History::default(),
+            findings: vec![],
+            level,
+            tab,
+            procs: Default::default(),
+            perf: Default::default(),
+            start: Default::default(),
+            storage: Default::default(),
+            net: Default::default(),
+            diag: Default::default(),
+            cleanup: Default::default(),
+            hist_ui: Default::default(),
+            samples: history::load_samples(14),
+            usage: UsageStore::load(),
+            why: None,
+            toast: None,
+            shot: std::env::var("TASKLENS_SHOT").ok().map(|p| (p, std::time::Instant::now(), false)),
+        }
+    }
+
+    fn pull(&mut self) {
+        let (snap, slow) = {
+            let g = self.shared.lock().unwrap();
+            let snap = if g.seq != self.seen_seq { g.snap.clone().map(|s| (s, g.seq)) } else { None };
+            let slow = if g.slow_seq != self.seen_slow { Some((g.slow.clone(), g.slow_seq)) } else { None };
+            (snap, slow)
+        };
+        if let Some((sl, sq)) = slow {
+            self.slow = sl;
+            self.seen_slow = sq;
+        }
+        if let Some((mut s, sq)) = snap {
+            for p in s.procs.iter_mut() {
+                if let Some(x) = self.slow.ps.get(&p.pid) {
+                    p.nice = x.nice;
+                    p.pri = x.pri;
+                    p.threads = x.threads;
+                    p.cpu_time_s = x.cpu_time_s;
+                }
+            }
+            self.hist.push(&s);
+            // Persist one sample per minute unless the background collector already does it.
+            if sq % 60 == 0 && !history::collector_running() {
+                let smp = Sample::from_now(&s, &self.slow);
+                history::append_sample(&smp);
+                self.samples.push(smp);
+            }
+            if sq % 30 == 0 {
+                if let Ok(g) = self.shared.lock() {
+                    self.usage = g.usage.clone();
+                }
+                if history::collector_running() {
+                    self.samples = history::load_samples(14);
+                }
+            }
+            self.snap = Some(s);
+            self.seen_seq = sq;
+            if let Some(s) = &self.snap {
+                self.findings = diagnostics::run(s, &self.slow, &self.hist, &self.diag.th);
+                self.diag.observe(&self.findings);
+            }
+        }
+    }
+
+    fn sidebar(&mut self, ctx: &egui::Context) {
+        let attention = self.findings.iter().filter(|f| f.sev >= Sev::Warn).count();
+        egui::SidePanel::left("nav")
+            .exact_width(216.0)
+            .resizable(false)
+            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::same(14)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(8), ACCENT.linear_multiply(0.2));
+                    ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
+                    icons::square(ui.painter(), r.center(), 20.0, Icon::Diagnostics, ACCENT);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("TaskLens").size(18.0).strong());
+                        ui.label(RichText::new("explains your computer").size(11.0).color(DIM));
+                    });
+                });
+                ui.add_space(S5);
+                for t in Tab::ALL {
+                    let sel = self.tab == t;
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+                    if sel {
+                        ui.painter().rect_filled(rect, CornerRadius::same(8), ACCENT.gamma_multiply(0.16));
+                        ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, 20.0)), CornerRadius::same(2), ACCENT);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(8), CARD);
+                    }
+                    let col = if sel { TEXT } else { DIM };
+                    icons::square(ui.painter(), rect.left_center() + vec2(22.0, 0.0), 18.0, tab_icon(t), if sel { ACCENT } else { DIM });
+                    ui.painter().text(rect.left_center() + vec2(42.0, 0.0), Align2::LEFT_CENTER, t.name(), FontId::proportional(14.0), col);
+                    if t == Tab::Diagnostics && attention > 0 {
+                        let c = rect.right_center() - vec2(18.0, 0.0);
+                        let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { BAD } else { WARN };
+                        ui.painter().circle_filled(c, 9.0, worst);
+                        ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.5), egui::Color32::from_rgb(0x0B, 0x12, 0x22));
+                    }
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t.name()));
+                    if resp.clicked() {
+                        self.tab = t;
+                    }
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(S1);
+                    ui.label(RichText::new("Live data from this computer.\nNothing leaves it.").size(11.5).color(FAINT));
+                    ui.add_space(S1);
+                    ui.label(RichText::new("Shortcuts: 1 2 3 switch level").size(11.5).color(FAINT));
+                });
+            });
+    }
+
+    fn header(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("top")
+            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 22, top: 14, bottom: 8 }))
+            .show(ctx, |ui| {
+                ui.label(RichText::new(self.tab.name()).size(26.0).strong());
+                ui.label(RichText::new(self.tab.blurb()).color(DIM));
+                ui.add_space(S2);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("View as").color(DIM));
+                    let labels: Vec<&str> = Level::ALL.iter().map(|l| l.name()).collect();
+                    let cur = Level::ALL.iter().position(|l| *l == self.level).unwrap_or(0);
+                    if let Some(i) = chips(ui, &labels, cur, level_color(self.level)) {
+                        self.level = Level::ALL[i];
+                    }
+                    ui.label(RichText::new(self.level.tagline()).size(13.0).color(level_color(self.level)));
+                });
+            });
+    }
+
+    fn status_bar(&mut self, ctx: &egui::Context) {
+        let Some(s) = &self.snap else { return };
+        egui::TopBottomPanel::bottom("status")
+            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin { left: 22, right: 22, top: 5, bottom: 5 }).stroke(Stroke::new(1.0_f32, BORDER)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = S4;
+                    let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, GOOD);
+                    ui.label(RichText::new("Live").size(12.0).color(DIM));
+                    let mp = s.mem_used as f32 * 100.0 / s.mem_total.max(1) as f32;
+                    ui.label(RichText::new(format!("CPU {:.0}%", s.cpu_total)).size(12.0).color(DIM));
+                    ui.label(RichText::new(format!("RAM {:.0}%", mp)).size(12.0).color(DIM));
+                    if self.level != Level::Beginner {
+                        ui.label(RichText::new(format!("Disk r {} w {}", level::rate(s.disk_read_bps), level::rate(s.disk_write_bps))).size(12.0).color(DIM));
+                        ui.label(RichText::new(format!("Net down {} up {}", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps))).size(12.0).color(DIM));
+                    }
+                    if self.level == Level::Advanced {
+                        ui.label(RichText::new(format!("load {:.2}  procs {}  samples {}", s.load.0, s.procs.len(), self.hist.cpu.len())).size(12.0).color(DIM));
+                    }
+                });
+            });
+    }
+}
+
+impl App {
+    /// Developer aid: TASKLENS_SHOT=/path.png saves one frame after 6 s and exits.
+    fn screenshot(&mut self, ctx: &egui::Context) {
+        let Some((path, t0, asked)) = self.shot.as_mut() else { return };
+        let delay = std::env::var("TASKLENS_SHOT_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(6);
+        if !*asked && t0.elapsed() > Duration::from_secs(delay) {
+            *asked = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        let img = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(img) = img {
+            let [w, h] = img.size;
+            let mut buf = image::RgbaImage::new(w as u32, h as u32);
+            for (i, p) in img.pixels.iter().enumerate() {
+                buf.put_pixel((i % w) as u32, (i / w) as u32, image::Rgba([p.r(), p.g(), p.b(), p.a()]));
+            }
+            let _ = buf.save(&*path);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ctx.request_repaint();
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.pull();
+        ctx.request_repaint_after(Duration::from_millis(500));
+        self.screenshot(ctx);
+
+        if !ctx.wants_keyboard_input() {
+            ctx.input(|i| {
+                if i.key_pressed(egui::Key::Num1) { self.level = Level::Beginner; }
+                if i.key_pressed(egui::Key::Num2) { self.level = Level::Intermediate; }
+                if i.key_pressed(egui::Key::Num3) { self.level = Level::Advanced; }
+            });
+        }
+
+        crate::glossary::window(ctx, self.level);
+        if self.seen_seq == 6 && std::env::var("TASKLENS_REPORT").is_ok() {
+            ui::request(ctx, ui::Req::ReportOpen);
+        }
+        if self.why.is_none() && self.seen_seq == 4 && std::env::var("TASKLENS_WHY").is_ok() {
+            ui::request(ctx, ui::Req::Why);
+        }
+        self.handle_requests(ctx);
+        self.sidebar(ctx);
+        self.status_bar(ctx);
+        self.header(ctx);
+
+        let mut goto: ui::Goto = None;
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 22, top: 6, bottom: 12 }))
+            .show(ctx, |ui| {
+                let Some(snap) = self.snap.as_ref() else {
+                    ui.add_space(80.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("Reading your computer...").size(22.0));
+                        dim(ui, "The first readings take about a second.");
+                        ui.add(egui::Spinner::new().size(28.0));
+                    });
+                    return;
+                };
+                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage };
+                match self.tab {
+                    Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
+                    Tab::Startup => ui::startup::show(ui, &c, &mut self.start),
+                    other => {
+                        egui::ScrollArea::vertical().id_salt(other.name()).auto_shrink([false, false]).show(ui, |ui| {
+                            ui.set_width(ui.available_width() - 6.0);
+                            match other {
+                                Tab::Overview => ui::overview::show(ui, &c, &mut goto),
+                                Tab::Performance => ui::performance::show(ui, &c, &mut self.perf),
+                                Tab::Storage => ui::storage::show(ui, &c, &mut self.storage),
+                                Tab::Network => ui::network::show(ui, &c, &mut self.net),
+                                Tab::Cleanup => ui::cleanup::show(ui, &c, &mut self.cleanup),
+                                Tab::History => ui::history::show(ui, &c, &mut self.hist_ui),
+                                Tab::Diagnostics => ui::diagnostics::show(ui, &c, &mut self.diag, &mut goto),
+                                _ => {}
+                            }
+                        });
+                    }
+                }
+            });
+        self.why_window(ctx);
+        self.toast_overlay(ctx);
+        if let Some(t) = goto {
+            self.tab = t;
+        }
+    }
+}
+
+impl App {
+    fn input<'a>(&'a self, usage: &'a history::DayUsage) -> Option<report::Input<'a>> {
+        let snap = self.snap.as_ref()?;
+        Some(report::Input { snap, slow: &self.slow, checks: &self.findings, level: self.level, why: self.why.as_ref(), usage, cleanup: self.cleanup.summary(), crashes: &self.slow.crashes })
+    }
+
+    fn say(&mut self, m: impl Into<String>, ok: bool) {
+        self.toast = Some((m.into(), std::time::Instant::now(), ok));
+    }
+
+    fn handle_requests(&mut self, ctx: &egui::Context) {
+        let Some(r) = ui::take_request(ctx) else { return };
+        let Some(snap) = self.snap.as_ref() else { return };
+        match r {
+            ui::Req::Why => self.why = Some(why::analyse(snap, &self.slow, &self.hist)),
+            ui::Req::ReportCopy => {
+                let usage = self.usage.recent(7);
+                if let Some(inp) = self.input(&usage) {
+                    let t = report::text(&inp);
+                    ctx.copy_text(t);
+                    self.say("Report copied to the clipboard", true);
+                }
+            }
+            ui::Req::ReportOpen => {
+                if self.why.is_none() {
+                    self.why = Some(why::analyse(snap, &self.slow, &self.hist));
+                }
+                let usage = self.usage.recent(7);
+                let html = match self.input(&usage) {
+                    Some(inp) => report::html(&inp),
+                    None => return,
+                };
+                let stamp = history::stamp(history::epoch_now()).replace(' ', "-").replace(':', "");
+                let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+                let path = std::env::var("TASKLENS_REPORT_PATH").unwrap_or_else(|_| format!("{}/Downloads/TaskLens-report-{}.html", home, stamp));
+                let dev = std::env::var("TASKLENS_REPORT_PATH").is_ok();
+                match std::fs::write(&path, html) {
+                    Ok(_) if dev => self.say("Report written (dev)", true),
+                    Ok(_) => {
+                        let _ = if cfg!(target_os = "macos") {
+                            std::process::Command::new("open").arg(&path).spawn()
+                        } else if cfg!(target_os = "windows") {
+                            std::process::Command::new("cmd").args(["/C", "start", "", &path]).spawn()
+                        } else {
+                            std::process::Command::new("xdg-open").arg(&path).spawn()
+                        };
+                        self.say(format!("Report saved to Downloads and opened ({})", path.rsplit('/').next().unwrap_or("")), true);
+                    }
+                    Err(e) => self.say(format!("Could not save the report: {}", e), false),
+                }
+            }
+        }
+    }
+
+    fn toast_overlay(&mut self, ctx: &egui::Context) {
+        let Some((m, t, ok)) = self.toast.clone() else { return };
+        if t.elapsed().as_secs() >= 6 {
+            self.toast = None;
+            return;
+        }
+        egui::Area::new(egui::Id::new("toast")).anchor(Align2::RIGHT_BOTTOM, [-24.0, -44.0]).order(egui::Order::Foreground).show(ctx, |ui| {
+            Frame::new().fill(RAISED).stroke(Stroke::new(1.5_f32, if ok { GOOD } else { BAD })).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+                ui.set_max_width(420.0);
+                ui.horizontal(|ui| {
+                    status_icon(ui, if ok { Sev::Good } else { Sev::Bad }, 18.0);
+                    ui.add(egui::Label::new(RichText::new(m).color(TEXT)).wrap());
+                });
+            });
+        });
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn why_window(&mut self, ctx: &egui::Context) {
+        let Some(w) = self.why.clone() else { return };
+        let level = self.level;
+        let mut open = true;
+        let mut recheck = false;
+        let mut goto = None;
+        egui::Window::new(RichText::new("Why is my Mac slow?").strong().size(16.0))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, -10.0])
+            .show(ctx, |ui| {
+                ui.set_width(580.0);
+                ui.horizontal(|ui| {
+                    status_icon(ui, if w.cause == why::Cause::Nothing { Sev::Good } else { Sev::Warn }, 28.0);
+                    ui.add(egui::Label::new(RichText::new(&w.headline).size(19.0).strong()).wrap());
+                });
+                ui.add_space(S1);
+                ui.horizontal(|ui| {
+                    pill(ui, &format!("{} confidence", w.confidence), match w.confidence { "High" => GOOD, "Medium" => WARN, _ => DIM });
+                    pill(ui, level.name(), level_color(level));
+                });
+                ui.add_space(S2);
+                ui.add(egui::Label::new(RichText::new(level.pick(&w.b, &w.i, &w.a)).size(14.5).color(egui::Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+                if level != Level::Beginner && !w.evidence.is_empty() {
+                    ui.add_space(S2);
+                    small_caps(ui, "Evidence");
+                    for e in &w.evidence {
+                        ui.label(format!("- {}", e));
+                    }
+                }
+                if !w.steps.is_empty() {
+                    ui.add_space(S2);
+                    small_caps(ui, level.pick("What you can do", "Suggested steps", "Remediation"));
+                    for (i, s) in w.steps.iter().enumerate() {
+                        ui.add(egui::Label::new(format!("{}. {}", i + 1, s)).wrap());
+                    }
+                }
+                ui.add_space(S2);
+                egui::CollapsingHeader::new(RichText::new("What else we checked").color(DIM)).default_open(level != Level::Beginner).show(ui, |ui| {
+                    for (t, ok) in &w.ruled_out {
+                        ui.horizontal(|ui| {
+                            status_icon(ui, if *ok { Sev::Good } else { Sev::Warn }, 15.0);
+                            ui.label(RichText::new(t).color(if *ok { DIM } else { TEXT }));
+                        });
+                    }
+                });
+                ui.add_space(S2);
+                ui.horizontal(|ui| {
+                    if let Some(t) = w.tab {
+                        if primary(ui, format!("Open {}", t.name())).clicked() {
+                            goto = Some(t);
+                        }
+                    }
+                    if btn(ui, "Check again").clicked() {
+                        recheck = true;
+                    }
+                });
+            });
+        if recheck {
+            if let Some(s) = self.snap.as_ref() {
+                self.why = Some(why::analyse(s, &self.slow, &self.hist));
+            }
+        }
+        if let Some(t) = goto {
+            self.tab = t;
+            self.why = None;
+        }
+        if !open {
+            self.why = None;
+        }
+    }
+}

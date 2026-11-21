@@ -1,0 +1,785 @@
+//! Processes: the task-manager core.
+//!
+//! Beginner  - apps grouped, words instead of numbers, explanation panel.
+//! Technical - process table (PID, CPU, memory, disk, user) + side panel.
+//! Advanced  - dense full-width table (PPID, threads, nice, CPU time, RSS, virtual, I/O)
+//!             with a tabbed inspector below: summary, live resources, lineage, command, sockets.
+
+use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, vec2, Align2, Color32, RichText, Ui};
+
+use super::Ctx;
+use crate::data::ProcInfo;
+use crate::knowledge::{self, Kind, Safety};
+use crate::level::{self, Level};
+use crate::table::{self, Cell, Col, Row};
+use crate::theme::*;
+use crate::widgets::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SortKey {
+    Name,
+    Pid,
+    Ppid,
+    Threads,
+    Nice,
+    State,
+    Cpu,
+    CpuTime,
+    Mem,
+    Virt,
+    Read,
+    Write,
+    Disk,
+    User,
+    Count,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Sel {
+    Pid(u32),
+    App(String),
+}
+
+pub struct ProcState {
+    search: String,
+    sort: SortKey,
+    desc: bool,
+    grouped: Option<bool>,
+    only_mine: bool,
+    sel: Option<Sel>,
+    confirm: Option<u32>,
+    msg: Option<(String, Instant, bool)>,
+    tab: usize,
+    // live history of the selected item (for the inspector charts)
+    tracked: Option<Sel>,
+    last_seq: u64,
+    h_cpu: VecDeque<f32>,
+    h_mem: VecDeque<f32>,
+    h_rd: VecDeque<f32>,
+    h_wr: VecDeque<f32>,
+}
+
+impl Default for ProcState {
+    fn default() -> Self {
+        ProcState {
+            search: String::new(),
+            sort: SortKey::Cpu,
+            desc: true,
+            grouped: None,
+            only_mine: false,
+            sel: None,
+            confirm: None,
+            msg: None,
+            tab: 0,
+            tracked: None,
+            last_seq: 0,
+            h_cpu: VecDeque::new(),
+            h_mem: VecDeque::new(),
+            h_rd: VecDeque::new(),
+            h_wr: VecDeque::new(),
+        }
+    }
+}
+
+struct Group {
+    app: String,
+    count: usize,
+    cpu: f32,
+    mem: u64,
+    read: u64,
+    write: u64,
+    pids: Vec<u32>,
+    lead: ProcInfo,
+}
+
+fn hash_str(s: &str) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+fn cpu_word(share: f32) -> (&'static str, Color32) {
+    if share < 1.0 {
+        ("barely working", GOOD)
+    } else if share < 8.0 {
+        ("light", GOOD)
+    } else if share < 30.0 {
+        ("moderate", WARN)
+    } else {
+        ("heavy", BAD)
+    }
+}
+
+fn mem_word(frac: f32) -> (&'static str, Color32) {
+    if frac < 0.01 {
+        ("tiny", GOOD)
+    } else if frac < 0.05 {
+        ("small", GOOD)
+    } else if frac < 0.15 {
+        ("medium", WARN)
+    } else {
+        ("large", BAD)
+    }
+}
+
+fn push(q: &mut VecDeque<f32>, v: f32) {
+    if q.len() >= 300 {
+        q.pop_front();
+    }
+    q.push_back(v);
+}
+
+pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
+    let level = c.level;
+    let ncores = c.snap.cores.len().max(1) as f32;
+    let me = std::env::var("USER").unwrap_or_default();
+
+    about(
+        ui,
+        level,
+        "What am I looking at?",
+        "Every program on your computer is a 'process'. Some are apps you opened; many more are helpers that keep macOS running. Tap a row to find out what it is and whether you can safely close it.",
+        "Each row is a running process with its CPU, memory and disk use. Click a column to sort, click a row for an explanation and the option to end it. Use 'Group by app' to fold helper processes into their app.",
+        "libproc table via sysinfo, enriched with ps (nice, priority, thread count). CPU % is per core (400% = four cores). RSS is resident memory; virtual is reserved address space. Select a row to inspect lineage, live resource history, command line and sockets.",
+    );
+    ui.add_space(S2);
+
+    let grouped = st.grouped.unwrap_or(level == Level::Beginner);
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search name, PID or user").desired_width(240.0));
+        if level != Level::Beginner && toggle(ui, "Group by app", grouped).clicked() {
+            st.grouped = Some(!grouped);
+            st.sel = None;
+        }
+        ui.checkbox(&mut st.only_mine, "Only my own");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            dim(ui, format!("{} processes", c.snap.procs.len()));
+        });
+    });
+    if let Some((m, t, ok)) = &st.msg {
+        if t.elapsed() < Duration::from_secs(8) {
+            ui.label(RichText::new(m).color(if *ok { GOOD } else { BAD }));
+        }
+    }
+    ui.add_space(S1);
+
+    // ---------------------------------------------------------- filter & group
+    let q = st.search.to_lowercase();
+    let procs: Vec<&ProcInfo> = c
+        .snap
+        .procs
+        .iter()
+        .filter(|p| !st.only_mine || p.user == me)
+        .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.app.to_lowercase().contains(&q) || p.pid.to_string() == q || p.user.to_lowercase().contains(&q))
+        .collect();
+    let mut groups: Vec<Group> = Vec::new();
+    if grouped {
+        let mut idx: HashMap<String, usize> = HashMap::new();
+        for p in &procs {
+            let i = *idx.entry(p.app.clone()).or_insert_with(|| {
+                groups.push(Group { app: p.app.clone(), count: 0, cpu: 0.0, mem: 0, read: 0, write: 0, pids: vec![], lead: (*p).clone() });
+                groups.len() - 1
+            });
+            let g = &mut groups[i];
+            g.count += 1;
+            g.cpu += p.cpu;
+            g.mem += p.mem;
+            g.read += p.read_bps;
+            g.write += p.write_bps;
+            g.pids.push(p.pid);
+            if p.mem > g.lead.mem && !p.exe.is_empty() {
+                g.lead = (*p).clone();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ columns+rows
+    let (cols, keys, rows) = build_table(c, st, &procs, &groups, grouped, ncores);
+
+    // ---------------------------------------------------------- selection+track
+    if let Some(sel) = st.sel.clone() {
+        if st.tracked.as_ref() != Some(&sel) {
+            st.tracked = Some(sel.clone());
+            st.h_cpu.clear();
+            st.h_mem.clear();
+            st.h_rd.clear();
+            st.h_wr.clear();
+            st.last_seq = 0;
+        }
+        if st.last_seq != c.seq {
+            st.last_seq = c.seq;
+            let (cpu, mem, rd, wr) = match &sel {
+                Sel::Pid(p) => c.snap.procs.iter().find(|x| x.pid == *p).map(|x| (x.cpu, x.mem, x.read_bps, x.write_bps)).unwrap_or_default(),
+                Sel::App(a) => groups.iter().find(|g| &g.app == a).map(|g| (g.cpu, g.mem, g.read, g.write)).unwrap_or_default(),
+            };
+            push(&mut st.h_cpu, cpu);
+            push(&mut st.h_mem, mem as f32);
+            push(&mut st.h_rd, rd as f32);
+            push(&mut st.h_wr, wr as f32);
+        }
+    }
+    let selected_id = match &st.sel {
+        Some(Sel::Pid(p)) => Some(*p as u64),
+        Some(Sel::App(a)) => Some(hash_str(a)),
+        None => None,
+    };
+
+    let avail = ui.available_size();
+    let on_sort = |st: &mut ProcState, col: usize| {
+        if let Some(Some(k)) = keys.get(col) {
+            if st.sort == *k {
+                st.desc = !st.desc;
+            } else {
+                st.sort = *k;
+                st.desc = !matches!(k, SortKey::Name | SortKey::User | SortKey::State);
+            }
+        }
+    };
+    let sort_col = keys.iter().position(|k| *k == Some(st.sort)).unwrap_or(0);
+
+    if level == Level::Advanced {
+        // ---- dense table on top, inspector below
+        let insp_h = 330.0_f32.min(avail.y * 0.45);
+        let table_h = (avail.y - insp_h - S3).max(200.0);
+        let out = table::table(ui, &cols, &rows, selected_id, (sort_col, st.desc), table_h);
+        if let Some(col) = out.sort_col {
+            on_sort(st, col);
+        }
+        if let Some(id) = out.clicked {
+            select(st, id, &groups, grouped);
+        }
+        ui.add_space(S2);
+        inspector(ui, c, st, &groups, grouped, insp_h);
+    } else {
+        let detail_w = 330.0_f32.min(avail.x * 0.34);
+        let table_w = avail.x - detail_w - S3;
+        let height = (avail.y - 4.0).max(300.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(table_w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(table_w);
+                let out = table::table(ui, &cols, &rows, selected_id, (sort_col, st.desc), height - 34.0);
+                if let Some(col) = out.sort_col {
+                    on_sort(st, col);
+                }
+                if let Some(id) = out.clicked {
+                    select(st, id, &groups, grouped);
+                }
+            });
+            ui.allocate_ui_with_layout(vec2(detail_w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(detail_w);
+                side_detail(ui, c, st, &groups, grouped);
+            });
+        });
+    }
+    confirm_dialog(ui.ctx(), c, st);
+}
+
+fn select(st: &mut ProcState, id: u64, groups: &[Group], grouped: bool) {
+    st.sel = if grouped { groups.iter().find(|g| hash_str(&g.app) == id).map(|g| Sel::App(g.app.clone())) } else { Some(Sel::Pid(id as u32)) };
+}
+
+// ---------------------------------------------------------------- table build
+
+fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], grouped: bool, ncores: f32) -> (Vec<Col>, Vec<Option<SortKey>>, Vec<Row>) {
+    let level = c.level;
+    let mem_total = c.snap.mem_total.max(1) as f32;
+    let (key, desc) = (st.sort, st.desc);
+    let col = |title: &'static str, width: f32, right: bool, help: &'static str| Col { title, width, right, help };
+
+    if grouped {
+        let mut ord: Vec<usize> = (0..groups.len()).collect();
+        ord.sort_by(|&a, &b| {
+            let (x, y) = (&groups[a], &groups[b]);
+            let o = match key {
+                SortKey::Name | SortKey::User => x.app.to_lowercase().cmp(&y.app.to_lowercase()),
+                SortKey::Mem | SortKey::Virt => x.mem.cmp(&y.mem),
+                SortKey::Disk | SortKey::Read | SortKey::Write => (x.read + x.write).cmp(&(y.read + y.write)),
+                SortKey::Count | SortKey::Pid | SortKey::Ppid | SortKey::Threads => x.count.cmp(&y.count),
+                _ => x.cpu.total_cmp(&y.cpu),
+            };
+            if desc { o.reverse() } else { o }
+        });
+        let (cols, keys): (Vec<Col>, Vec<Option<SortKey>>) = match level {
+            Level::Beginner => (
+                vec![col("App", 0.0, false, "Apps and the helpers they started, added together."), col("Brain use", 150.0, false, "How much of the whole computer's thinking power this app uses."), col("Memory use", 200.0, false, "How much working memory it holds."), col("Kind", 120.0, false, "")],
+                vec![Some(SortKey::Name), Some(SortKey::Cpu), Some(SortKey::Mem), None],
+            ),
+            _ => (
+                vec![col("App", 0.0, false, "Processes grouped by app bundle."), col("Procs", 60.0, true, "Number of processes in this app."), col("CPU %", 170.0, false, "Sum of CPU use (100% = one core)."), col("Memory", 170.0, false, "Sum of resident memory."), col("Disk R / W", 160.0, true, "Bytes read / written per second.")],
+                vec![Some(SortKey::Name), Some(SortKey::Count), Some(SortKey::Cpu), Some(SortKey::Mem), Some(SortKey::Disk)],
+            ),
+        };
+        let rows = ord
+            .iter()
+            .map(|&i| {
+                let g = &groups[i];
+                let cells = match level {
+                    Level::Beginner => {
+                        let info = knowledge::describe(&g.lead);
+                        let share = g.cpu / ncores;
+                        let (w, cc) = cpu_word(share);
+                        let mf = g.mem as f32 / mem_total;
+                        let (mw, mc) = mem_word(mf);
+                        vec![
+                            Cell::T(format!("{}{}", g.app, if g.count > 1 { format!("  ({} parts)", g.count) } else { String::new() })),
+                            Cell::Bar((share / 40.0).min(1.0), cc, w.to_string()),
+                            Cell::Bar((mf * 4.0).min(1.0), mc, format!("{} · {}", mw, level::bytes(g.mem))),
+                            Cell::C(info.kind.label().to_string(), DIM),
+                        ]
+                    }
+                    _ => vec![
+                        Cell::T(g.app.clone()),
+                        Cell::T(g.count.to_string()),
+                        Cell::Bar((g.cpu / ncores / 50.0).min(1.0), load_color(g.cpu / ncores, 25.0, 60.0), format!("{:.1}", g.cpu)),
+                        Cell::Bar((g.mem as f32 / mem_total * 4.0).min(1.0), ACCENT, level::bytes(g.mem)),
+                        Cell::T(format!("{} / {}", level::bytes(g.read), level::bytes(g.write))),
+                    ],
+                };
+                Row { check: None, id: hash_str(&g.app), cells }
+            })
+            .collect();
+        return (cols, keys, rows);
+    }
+
+    let mut ord: Vec<usize> = (0..procs.len()).collect();
+    ord.sort_by(|&a, &b| {
+        let (x, y) = (procs[a], procs[b]);
+        let o = match key {
+            SortKey::Name => x.name.to_lowercase().cmp(&y.name.to_lowercase()),
+            SortKey::Pid | SortKey::Count => x.pid.cmp(&y.pid),
+            SortKey::Ppid => x.ppid.cmp(&y.ppid),
+            SortKey::Threads => x.threads.cmp(&y.threads),
+            SortKey::Nice => x.nice.cmp(&y.nice),
+            SortKey::State => x.status.cmp(&y.status),
+            SortKey::CpuTime => x.cpu_time_s.cmp(&y.cpu_time_s),
+            SortKey::Mem => x.mem.cmp(&y.mem),
+            SortKey::Virt => x.virt.cmp(&y.virt),
+            SortKey::Read => x.read_bps.cmp(&y.read_bps),
+            SortKey::Write => x.write_bps.cmp(&y.write_bps),
+            SortKey::Disk => (x.read_bps + x.write_bps).cmp(&(y.read_bps + y.write_bps)),
+            SortKey::User => x.user.cmp(&y.user),
+            SortKey::Cpu => x.cpu.total_cmp(&y.cpu),
+        };
+        if desc { o.reverse() } else { o }
+    });
+    let (cols, keys): (Vec<Col>, Vec<Option<SortKey>>) = match level {
+        Level::Advanced => (
+            vec![
+                col("Name", 0.0, false, "Executable name."),
+                col("PID", 58.0, true, "Process ID."),
+                col("PPID", 58.0, true, "Parent process ID."),
+                col("Thr", 42.0, true, "Thread count (ps -M)."),
+                col("Nice", 42.0, true, "Scheduling niceness (-20 high priority .. 20 low)."),
+                col("State", 56.0, false, "R run, S sleep, I idle, Z zombie."),
+                col("CPU %", 66.0, true, "Percent of ONE core; 400% = four cores busy."),
+                col("CPU time", 78.0, true, "Total CPU time consumed since start."),
+                col("RSS", 74.0, true, "Resident set size: physical memory held now."),
+                col("Virtual", 78.0, true, "Reserved virtual address space (mostly not real memory)."),
+                col("Read/s", 74.0, true, "Disk bytes read per second."),
+                col("Write/s", 74.0, true, "Disk bytes written per second."),
+                col("User", 84.0, false, "Owner account."),
+            ],
+            vec![Some(SortKey::Name), Some(SortKey::Pid), Some(SortKey::Ppid), Some(SortKey::Threads), Some(SortKey::Nice), Some(SortKey::State), Some(SortKey::Cpu), Some(SortKey::CpuTime), Some(SortKey::Mem), Some(SortKey::Virt), Some(SortKey::Read), Some(SortKey::Write), Some(SortKey::User)],
+        ),
+        _ => (
+            vec![col("Name", 0.0, false, "Program name."), col("PID", 62.0, true, "Process ID."), col("CPU %", 118.0, false, "Processor use. 100% = one full core."), col("Memory", 122.0, false, "Real memory (RAM) it is using."), col("Disk R / W", 128.0, true, "Reading from / writing to the drive, per second."), col("User", 78.0, false, "Owner; 'root' means the system.")],
+            vec![Some(SortKey::Name), Some(SortKey::Pid), Some(SortKey::Cpu), Some(SortKey::Mem), Some(SortKey::Disk), Some(SortKey::User)],
+        ),
+    };
+    let rows = ord
+        .iter()
+        .map(|&i| {
+            let p = procs[i];
+            let cells = match level {
+                Level::Advanced => vec![
+                    Cell::T(p.name.clone()),
+                    Cell::T(p.pid.to_string()),
+                    Cell::C(p.ppid.map(|x| x.to_string()).unwrap_or("-".into()), DIM),
+                    Cell::T(if p.threads > 0 { p.threads.to_string() } else { "-".into() }),
+                    Cell::T(p.nice.to_string()),
+                    Cell::C(p.status.clone(), DIM),
+                    Cell::C(format!("{:.1}", p.cpu), load_color(p.cpu / ncores, 25.0, 60.0)),
+                    Cell::T(level::duration(p.cpu_time_s)),
+                    Cell::T(level::bytes(p.mem)),
+                    Cell::C(level::bytes(p.virt), DIM),
+                    Cell::T(level::bytes(p.read_bps)),
+                    Cell::T(level::bytes(p.write_bps)),
+                    Cell::C(p.user.clone(), DIM),
+                ],
+                _ => vec![
+                    Cell::T(p.name.clone()),
+                    Cell::T(p.pid.to_string()),
+                    Cell::Bar((p.cpu / ncores / 50.0).min(1.0), load_color(p.cpu / ncores, 25.0, 60.0), format!("{:.1}", p.cpu)),
+                    Cell::Bar((p.mem as f32 / mem_total * 4.0).min(1.0), ACCENT, level::bytes(p.mem)),
+                    Cell::T(format!("{} / {}", level::bytes(p.read_bps), level::bytes(p.write_bps))),
+                    Cell::C(p.user.clone(), DIM),
+                ],
+            };
+            Row { check: None, id: p.pid as u64, cells }
+        })
+        .collect();
+    (cols, keys, rows)
+}
+
+// ---------------------------------------------------------------- selection data
+
+struct Picked {
+    lead: ProcInfo,
+    count: usize,
+    cpu: f32,
+    mem: u64,
+    read: u64,
+    write: u64,
+    pids: Vec<u32>,
+}
+
+fn picked(c: &Ctx, st: &ProcState, groups: &[Group]) -> Option<Picked> {
+    match st.sel.as_ref()? {
+        Sel::App(a) => groups.iter().find(|g| &g.app == a).map(|g| Picked { lead: g.lead.clone(), count: g.count, cpu: g.cpu, mem: g.mem, read: g.read, write: g.write, pids: g.pids.clone() }),
+        Sel::Pid(pid) => c.snap.procs.iter().find(|p| p.pid == *pid).map(|p| Picked { lead: p.clone(), count: 1, cpu: p.cpu, mem: p.mem, read: p.read_bps, write: p.write_bps, pids: vec![p.pid] }),
+    }
+}
+
+fn safety_advice(level: Level, s: Safety) -> &'static str {
+    match s {
+        Safety::Never => level.pick(
+            "No. This is a core part of macOS. Closing it could crash your computer or log you out.",
+            "Not recommended. Ending a critical system process can crash or log out the session.",
+            "Critical system component. SIGTERM may be ignored or trigger a watchdog/session restart; PID 0/1 cannot be killed.",
+        ),
+        Safety::Restarts => level.pick(
+            "You can, but macOS will simply start it again. It may flicker for a moment.",
+            "Harmless but pointless: launchd restarts it automatically, possibly after a brief glitch.",
+            "KeepAlive job: launchd respawns it. Useful to reset a wedged service.",
+        ),
+        Safety::Yes => level.pick(
+            "Yes. Best way: switch to the app and press Cmd+Q. If it is frozen, use the button below. Unsaved work may be lost.",
+            "Yes. Quit normally with Cmd+Q so it can save. Use End process only if it is unresponsive.",
+            "User-level process. SIGTERM allows cleanup; reserve SIGKILL (Force Quit) for processes that ignore it.",
+        ),
+        Safety::Unknown => level.pick(
+            "We are not sure what this is. Do not close it unless you know where it came from.",
+            "Unknown. Check the path and owner first; ending it is usually safe if it is yours and unresponsive.",
+            "Unclassified. Inspect the code signature (codesign -dv) and the parent before terminating.",
+        ),
+    }
+}
+
+fn kind_color(k: Kind) -> Color32 {
+    match k {
+        Kind::System => VIOLET,
+        Kind::App => ACCENT,
+        Kind::Helper => INFO,
+        Kind::Background => WARN,
+        Kind::Terminal => GOOD,
+        Kind::Unknown => DIM,
+    }
+}
+
+fn safety_color(s: Safety) -> Color32 {
+    match s {
+        Safety::Never => BAD,
+        Safety::Restarts => WARN,
+        Safety::Yes => GOOD,
+        Safety::Unknown => DIM,
+    }
+}
+
+// ---------------------------------------------------------------- side panel (Beginner/Technical)
+
+fn side_detail(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], grouped: bool) {
+    let level = c.level;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("proc_detail").show(ui, |ui| {
+        card(ui, |ui| {
+            let Some(p) = picked(c, st, groups) else {
+                if st.sel.is_some() {
+                    dim(ui, "That process has ended.");
+                } else {
+                    title(ui, "Select a process");
+                    dim(ui, level.pick(
+                        "Tap any row on the left. You'll see what it is, what it is doing and whether it is safe to close.",
+                        "Click a row for a description, its resource use and whether you can end it.",
+                        "",
+                    ));
+                }
+                return;
+            };
+            let info = knowledge::describe(&p.lead);
+            let ncores = c.snap.cores.len().max(1) as f32;
+            ui.label(RichText::new(if grouped { p.lead.app.clone() } else { info.title.clone() }).size(19.0).strong());
+            ui.horizontal_wrapped(|ui| {
+                pill(ui, info.kind.label(), kind_color(info.kind));
+                pill(ui, info.safety.label(), safety_color(info.safety));
+            });
+            ui.add_space(S1);
+            explain(ui, level, &info.beginner, &info.intermediate, &info.advanced);
+            ui.add_space(S2);
+            ui.separator();
+            small_caps(ui, "Right now");
+            if level == Level::Beginner {
+                let (w, _) = cpu_word(p.cpu / ncores);
+                let (mw, _) = mem_word(p.mem as f32 / c.snap.mem_total.max(1) as f32);
+                ui.label(format!("Using the processor: {}.", w));
+                ui.label(format!("Using memory: {} ({}).", mw, level::bytes_words(p.mem)));
+                if p.read + p.write > 1_000_000 {
+                    ui.label("It is busy reading or saving files.");
+                }
+                if grouped && p.count > 1 {
+                    ui.label(format!("Made of {} separate parts that work together.", p.count));
+                }
+            } else {
+                kv_grid(ui, "tech_kv", &[
+                    ("CPU", format!("{:.1}%  ({:.1}% of machine)", p.cpu, p.cpu / ncores)),
+                    ("Memory", level::bytes(p.mem)),
+                    ("Disk", format!("{} read, {} written /s", level::bytes(p.read), level::bytes(p.write))),
+                    (if grouped { "Processes" } else { "PID" }, if grouped { p.count.to_string() } else { p.lead.pid.to_string() }),
+                    ("Owner", p.lead.user.clone()),
+                    ("Running for", if grouped { "-".into() } else { level::duration(p.lead.run_secs) }),
+                ]);
+            }
+            ui.add_space(S2);
+            ui.separator();
+            small_caps(ui, "Can I close it?");
+            ui.add(egui::Label::new(safety_advice(level, info.safety)).wrap());
+            ui.add_space(S2);
+            end_button(ui, st, &p, &info, grouped);
+        });
+    });
+}
+
+fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Info, grouped: bool) {
+    let killable = info.safety != Safety::Never && p.lead.pid > 1 && p.lead.pid != std::process::id();
+    ui.horizontal(|ui| {
+        if grouped {
+            dim(ui, "To close a whole app, quit it from its menu (Cmd+Q).");
+        } else if ui.add_enabled(killable, egui::Button::new(RichText::new("End process...").color(BAD))).clicked() {
+            st.confirm = Some(p.lead.pid);
+        }
+    });
+}
+
+// ---------------------------------------------------------------- advanced inspector
+
+fn inspector(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], grouped: bool, height: f32) {
+    card(ui, |ui| {
+        ui.set_min_height(height - 30.0);
+        let Some(p) = picked(c, st, groups) else {
+            section(ui, crate::icons::Icon::Processes, "Inspector");
+            dim(ui, if st.sel.is_some() { "That process has ended." } else { "Select a row above to inspect its summary, live resource history, parent/child lineage, command line and sockets." });
+            return;
+        };
+        let info = knowledge::describe(&p.lead);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if grouped { p.lead.app.clone() } else { format!("{}  (pid {})", p.lead.name, p.lead.pid) }).size(17.0).strong());
+            pill(ui, info.kind.label(), kind_color(info.kind));
+            pill(ui, info.safety.label(), safety_color(info.safety));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                end_button(ui, st, &p, &info, grouped);
+            });
+        });
+        if let Some(i) = chips(ui, &["Summary", "Resources", "Lineage", "Command", "Sockets"], st.tab, VIOLET) {
+            st.tab = i;
+        }
+        ui.add_space(S1);
+        egui::ScrollArea::vertical().id_salt("inspector_scroll").max_height(height - 96.0).auto_shrink([false, false]).show(ui, |ui| match st.tab {
+            0 => inspector_summary(ui, c, &p, &info, grouped),
+            1 => inspector_resources(ui, st),
+            2 => inspector_lineage(ui, c, st, &p),
+            3 => inspector_command(ui, &p),
+            _ => inspector_sockets(ui, c, &p),
+        });
+    });
+}
+
+fn inspector_summary(ui: &mut Ui, c: &Ctx, p: &Picked, info: &knowledge::Info, grouped: bool) {
+    let ncores = c.snap.cores.len().max(1) as f32;
+    ui.columns(2, |cols| {
+        cols[0].add(egui::Label::new(RichText::new(&info.advanced).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+        cols[0].add_space(S2);
+        cols[0].add(egui::Label::new(RichText::new(safety_advice(Level::Advanced, info.safety)).color(DIM)).wrap());
+        let l = &p.lead;
+        kv_grid(&mut cols[1], "adv_sum", &[
+            ("CPU", format!("{:.2}% of a core  ({:.2}% of machine)", p.cpu, p.cpu / ncores)),
+            ("CPU time", level::duration(l.cpu_time_s)),
+            ("RSS", format!("{} ({:.2}% of RAM)", level::bytes(p.mem), p.mem as f32 * 100.0 / c.snap.mem_total.max(1) as f32)),
+            ("Virtual", level::bytes(l.virt)),
+            ("Threads", if grouped { format!("{} processes", p.count) } else { l.threads.to_string() }),
+            ("Nice / priority", format!("{} / {}", l.nice, l.pri)),
+            ("State", l.status.clone()),
+            ("Owner", l.user.clone()),
+            ("Disk now", format!("R {}/s  W {}/s", level::bytes(p.read), level::bytes(p.write))),
+            ("Disk lifetime", format!("R {}  W {}", level::bytes(l.total_read), level::bytes(l.total_written))),
+            ("Running", level::duration(l.run_secs)),
+        ]);
+    });
+}
+
+fn inspector_resources(ui: &mut Ui, st: &ProcState) {
+    use crate::state::History;
+    ui.columns(3, |cols| {
+        cols[0].label(RichText::new("CPU (% of one core)").strong());
+        let mx = History::max_of(&st.h_cpu, 100.0) * 1.1;
+        line_chart(&mut cols[0], &[Series { data: &st.h_cpu, color: ACCENT, name: "CPU %" }], mx, 120.0, 60, &|v| format!("{:.0}%", v));
+        cols[1].label(RichText::new("Resident memory").strong());
+        let mx = History::max_of(&st.h_mem, 1e6) * 1.1;
+        line_chart(&mut cols[1], &[Series { data: &st.h_mem, color: VIOLET, name: "RSS" }], mx, 120.0, 60, &|v| level::bytes(v as u64));
+        cols[2].label(RichText::new("Disk I/O").strong());
+        let mx = History::max_of(&st.h_rd, 1e5).max(History::max_of(&st.h_wr, 1e5)) * 1.1;
+        line_chart(&mut cols[2], &[Series { data: &st.h_rd, color: INFO, name: "read" }, Series { data: &st.h_wr, color: GOOD, name: "write" }], mx, 120.0, 60, &|v| level::rate(v as u64));
+    });
+}
+
+fn inspector_lineage(ui: &mut Ui, c: &Ctx, st: &mut ProcState, p: &Picked) {
+    let by_pid: HashMap<u32, &ProcInfo> = c.snap.procs.iter().map(|x| (x.pid, x)).collect();
+    let mut chain: Vec<&ProcInfo> = Vec::new();
+    let mut cur = p.lead.ppid;
+    while let Some(pp) = cur {
+        if chain.len() > 12 {
+            break;
+        }
+        match by_pid.get(&pp) {
+            Some(x) => {
+                chain.push(x);
+                cur = x.ppid;
+                if pp <= 1 {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    chain.reverse();
+    ui.columns(2, |cols| {
+        let ui0 = &mut cols[0];
+        small_caps(ui0, "Ancestors (oldest first)");
+        for (i, a) in chain.iter().enumerate() {
+            ui0.horizontal(|ui| {
+                ui.add_space(i as f32 * 14.0);
+                ui.label(RichText::new(">").color(FAINT));
+                ui.label(RichText::new(&a.name).strong());
+                ui.label(mono(format!("pid {}", a.pid)).color(DIM));
+            });
+        }
+        ui0.horizontal(|ui| {
+            ui.add_space(chain.len() as f32 * 14.0);
+            ui.label(RichText::new("*").color(VIOLET));
+            ui.label(RichText::new(&p.lead.name).strong().color(VIOLET));
+            ui.label(mono(format!("pid {}", p.lead.pid)).color(DIM));
+        });
+        let ui1 = &mut cols[1];
+        small_caps(ui1, "Children");
+        let kids: Vec<&ProcInfo> = c.snap.procs.iter().filter(|x| p.pids.contains(&x.ppid.unwrap_or(0))).collect();
+        if kids.is_empty() {
+            dim(ui1, "No child processes.");
+        }
+        for k in kids.iter().take(18) {
+            ui1.horizontal(|ui| {
+                if small_btn(ui, "select").clicked() {
+                    st.sel = Some(Sel::Pid(k.pid));
+                }
+                ui.label(RichText::new(&k.name).strong());
+                ui.label(mono(format!("pid {}  {:.1}%  {}", k.pid, k.cpu, level::bytes(k.mem))).color(DIM));
+            });
+        }
+        if kids.len() > 18 {
+            dim(ui1, format!("... and {} more", kids.len() - 18));
+        }
+    });
+}
+
+fn inspector_command(ui: &mut Ui, p: &Picked) {
+    let l = &p.lead;
+    small_caps(ui, "Executable");
+    inset(ui, |ui| {
+        ui.add(egui::Label::new(mono(if l.exe.is_empty() { "(path not readable)".to_string() } else { l.exe.clone() })).wrap());
+    });
+    ui.add_space(S2);
+    small_caps(ui, "Command line");
+    inset(ui, |ui| {
+        let cmd: String = l.cmd.chars().take(1200).collect();
+        ui.add(egui::Label::new(mono(if cmd.is_empty() { "(not readable)".to_string() } else { cmd })).wrap());
+    });
+    ui.add_space(S2);
+    ui.label(RichText::new(format!("Start time (epoch): {}   ·   owner: {}", l.start_time, l.user)).color(DIM));
+}
+
+fn inspector_sockets(ui: &mut Ui, c: &Ctx, p: &Picked) {
+    let conns: Vec<_> = c.slow.conns.iter().filter(|x| p.pids.contains(&x.pid)).collect();
+    if conns.is_empty() {
+        dim(ui, "No open network sockets visible for this process (lsof lists your own processes; others need admin rights).");
+        return;
+    }
+    egui::Grid::new("sock").num_columns(5).spacing([S4, 4.0]).show(ui, |ui| {
+        for h in ["Proto", "Local", "Remote", "Service", "State"] {
+            ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+        }
+        ui.end_row();
+        for x in conns.iter().take(40) {
+            let port = x.remote.rsplit(':').next().unwrap_or("");
+            ui.label(mono(&x.proto));
+            ui.label(mono(&x.local));
+            ui.label(mono(if x.remote.is_empty() { "*" } else { &x.remote }));
+            ui.label(RichText::new(level::port_name(port).unwrap_or("")).color(DIM).size(12.0));
+            ui.label(mono(&x.state));
+            ui.end_row();
+        }
+    });
+}
+
+// ---------------------------------------------------------------- end process
+
+fn confirm_dialog(ctx: &egui::Context, c: &Ctx, st: &mut ProcState) {
+    let Some(pid) = st.confirm else { return };
+    let name = c.snap.procs.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
+    let mut close = false;
+    egui::Window::new("End this process?")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.add(egui::Label::new(format!("\"{}\" (PID {}) will be asked to quit. Anything unsaved in it may be lost.", name, pid)).wrap());
+            ui.add_space(S1);
+            dim(ui, "This sends a polite quit request (SIGTERM), the same as asking the program to shut down.");
+            ui.add_space(S2);
+            ui.horizontal(|ui| {
+                if btn(ui, "Cancel").clicked() {
+                    close = true;
+                }
+                if ui.add(egui::Button::new(RichText::new("End process").strong()).fill(BAD.linear_multiply(0.5))).clicked() {
+                    st.msg = Some(match end_process(pid) {
+                        Ok(m) => (m, Instant::now(), true),
+                        Err(e) => (e, Instant::now(), false),
+                    });
+                    close = true;
+                }
+            });
+        });
+    if close {
+        st.confirm = None;
+    }
+}
+
+fn end_process(pid: u32) -> Result<String, String> {
+    use sysinfo::{Pid, ProcessesToUpdate, Signal, System};
+    let mut sys = System::new();
+    let p = Pid::from_u32(pid);
+    sys.refresh_processes(ProcessesToUpdate::Some(&[p]), true);
+    let Some(proc_) = sys.process(p) else { return Err("That process has already ended.".into()) };
+    let name = proc_.name().to_string_lossy().into_owned();
+    match proc_.kill_with(Signal::Term) {
+        Some(true) => Ok(format!("Asked {} to quit.", name)),
+        Some(false) => Err(format!("macOS refused: you may not own {}.", name)),
+        None => {
+            if proc_.kill() {
+                Ok(format!("Stopped {}.", name))
+            } else {
+                Err(format!("Could not stop {}.", name))
+            }
+        }
+    }
+}

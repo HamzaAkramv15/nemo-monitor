@@ -1,0 +1,146 @@
+//! Vector icons drawn with the painter (no emoji, no image assets).
+//! One stroke weight and one outline style, per the design rules.
+
+use eframe::egui::{vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Overview,
+    Processes,
+    Performance,
+    Startup,
+    Storage,
+    Network,
+    Diagnostics,
+    Good,
+    Note,
+    Warn,
+    Bad,
+    Cpu,
+    Memory,
+    Battery,
+    System,
+    Cleanup,
+    History,
+}
+
+pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    let w = rect.width();
+    let h = rect.height();
+    let pt = |x: f32, y: f32| -> Pos2 { rect.min + vec2(x * w, y * h) };
+    let sw = (w / 12.0).clamp(1.3, 2.2);
+    let st = Stroke::new(sw, color);
+    let line = |pts: &[(f32, f32)]| {
+        p.add(Shape::line(pts.iter().map(|(x, y)| pt(*x, *y)).collect(), st));
+    };
+    let circle = |cx: f32, cy: f32, r: f32| {
+        p.circle_stroke(pt(cx, cy), r * w, st);
+    };
+    let dot = |cx: f32, cy: f32| {
+        p.circle_filled(pt(cx, cy), sw * 0.8, color);
+    };
+    let rrect = |x0: f32, y0: f32, x1: f32, y1: f32, r: f32| {
+        p.rect_stroke(Rect::from_min_max(pt(x0, y0), pt(x1, y1)), r * w, st, eframe::egui::StrokeKind::Inside);
+    };
+    let arc = |cx: f32, cy: f32, r: f32, a0: f32, a1: f32| {
+        let n = 24;
+        let pts: Vec<Pos2> = (0..=n)
+            .map(|k| {
+                let a = (a0 + (a1 - a0) * k as f32 / n as f32).to_radians();
+                pt(cx + r * a.cos(), cy + r * a.sin())
+            })
+            .collect();
+        p.add(Shape::line(pts, st));
+    };
+    match icon {
+        Icon::Overview => {
+            rrect(0.12, 0.12, 0.45, 0.45, 0.06);
+            rrect(0.55, 0.12, 0.88, 0.45, 0.06);
+            rrect(0.12, 0.55, 0.45, 0.88, 0.06);
+            rrect(0.55, 0.55, 0.88, 0.88, 0.06);
+        }
+        Icon::Processes => {
+            for y in [0.25, 0.5, 0.75] {
+                line(&[(0.34, y), (0.9, y)]);
+                dot(0.14, y);
+            }
+        }
+        Icon::Performance => line(&[(0.08, 0.72), (0.3, 0.72), (0.42, 0.22), (0.58, 0.84), (0.7, 0.44), (0.92, 0.44)]),
+        Icon::Startup => {
+            arc(0.5, 0.56, 0.32, -55.0, 235.0);
+            line(&[(0.5, 0.1), (0.5, 0.5)]);
+        }
+        Icon::Storage => {
+            rrect(0.08, 0.3, 0.92, 0.72, 0.1);
+            line(&[(0.2, 0.51), (0.5, 0.51)]);
+            dot(0.76, 0.51);
+        }
+        Icon::Network => {
+            arc(0.5, 0.82, 0.62, -135.0, -45.0);
+            arc(0.5, 0.82, 0.42, -135.0, -45.0);
+            arc(0.5, 0.82, 0.22, -135.0, -45.0);
+            dot(0.5, 0.82);
+        }
+        Icon::Diagnostics => line(&[(0.06, 0.52), (0.28, 0.52), (0.4, 0.2), (0.56, 0.82), (0.67, 0.52), (0.94, 0.52)]),
+        Icon::Good => {
+            circle(0.5, 0.5, 0.4);
+            line(&[(0.3, 0.52), (0.45, 0.67), (0.72, 0.36)]);
+        }
+        Icon::Note => {
+            circle(0.5, 0.5, 0.4);
+            dot(0.5, 0.3);
+            line(&[(0.5, 0.45), (0.5, 0.72)]);
+        }
+        Icon::Warn => {
+            line(&[(0.5, 0.1), (0.94, 0.86), (0.06, 0.86), (0.5, 0.1)]);
+            line(&[(0.5, 0.4), (0.5, 0.6)]);
+            dot(0.5, 0.73);
+        }
+        Icon::Bad => {
+            circle(0.5, 0.5, 0.4);
+            line(&[(0.34, 0.34), (0.66, 0.66)]);
+            line(&[(0.66, 0.34), (0.34, 0.66)]);
+        }
+        Icon::Cpu => {
+            rrect(0.26, 0.26, 0.74, 0.74, 0.05);
+            for t in [0.4, 0.6] {
+                line(&[(t, 0.1), (t, 0.26)]);
+                line(&[(t, 0.74), (t, 0.9)]);
+                line(&[(0.1, t), (0.26, t)]);
+                line(&[(0.74, t), (0.9, t)]);
+            }
+        }
+        Icon::Memory => {
+            rrect(0.08, 0.28, 0.92, 0.66, 0.05);
+            for x in [0.22, 0.4, 0.58, 0.76] {
+                line(&[(x, 0.66), (x, 0.8)]);
+            }
+            line(&[(0.2, 0.47), (0.8, 0.47)]);
+        }
+        Icon::Battery => {
+            rrect(0.08, 0.28, 0.82, 0.72, 0.06);
+            line(&[(0.9, 0.42), (0.9, 0.58)]);
+            line(&[(0.2, 0.5), (0.52, 0.5)]);
+        }
+        Icon::Cleanup => {
+            line(&[(0.18, 0.28), (0.82, 0.28)]);
+            line(&[(0.38, 0.28), (0.38, 0.16), (0.62, 0.16), (0.62, 0.28)]);
+            line(&[(0.26, 0.28), (0.32, 0.86), (0.68, 0.86), (0.74, 0.28)]);
+            line(&[(0.44, 0.44), (0.45, 0.72)]);
+            line(&[(0.56, 0.44), (0.55, 0.72)]);
+        }
+        Icon::History => {
+            circle(0.5, 0.5, 0.4);
+            line(&[(0.5, 0.26), (0.5, 0.5), (0.68, 0.6)]);
+        }
+        Icon::System => {
+            rrect(0.1, 0.16, 0.9, 0.66, 0.06);
+            line(&[(0.34, 0.86), (0.66, 0.86)]);
+            line(&[(0.5, 0.66), (0.5, 0.86)]);
+        }
+    }
+}
+
+pub fn square(p: &Painter, center: Pos2, size: f32, icon: Icon, color: Color32) {
+    paint(p, Rect::from_center_size(center, vec2(size, size)), icon, color);
+}

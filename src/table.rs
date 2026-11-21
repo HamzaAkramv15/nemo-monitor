@@ -1,0 +1,156 @@
+//! A virtualised, sortable, clickable table painted by hand (no extra crates).
+
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, ScrollArea, Sense, Stroke, Ui};
+
+use crate::theme::*;
+
+pub struct Col {
+    pub title: &'static str,
+    /// Fixed width in px; 0.0 means "take the remaining space".
+    pub width: f32,
+    pub right: bool,
+    pub help: &'static str,
+}
+
+pub enum Cell {
+    T(String),
+    C(String, Color32),
+    Bar(f32, Color32, String),
+}
+
+pub struct Row {
+    /// Some(checked) shows a checkbox for this row.
+    pub check: Option<bool>,
+    pub id: u64,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Default)]
+pub struct Out {
+    pub toggled: Option<u64>,
+    pub clicked: Option<u64>,
+    pub sort_col: Option<usize>,
+}
+
+const ROW_H: f32 = 30.0;
+
+pub fn table(
+    ui: &mut Ui,
+    cols: &[Col],
+    rows: &[Row],
+    selected: Option<u64>,
+    sort: (usize, bool),
+    height: f32,
+) -> Out {
+    let fixed: f32 = cols.iter().map(|c| c.width).sum();
+    let avail = ui.available_width();
+    let needed = fixed + 130.0 + 16.0;
+    if needed > avail {
+        // Too many columns for the space: scroll sideways instead of overlapping.
+        ScrollArea::horizontal().id_salt("table_h").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_width(needed);
+            table_body(ui, cols, rows, selected, sort, height - 14.0, needed)
+        }).inner
+    } else {
+        table_body(ui, cols, rows, selected, sort, height, avail)
+    }
+}
+
+fn table_body(
+    ui: &mut Ui,
+    cols: &[Col],
+    rows: &[Row],
+    selected: Option<u64>,
+    sort: (usize, bool),
+    height: f32,
+    total_w: f32,
+) -> Out {
+    let mut out = Out::default();
+    let gutter = if rows.iter().any(|r| r.check.is_some()) { 32.0 } else { 0.0 };
+    let fixed: f32 = cols.iter().map(|c| c.width).sum::<f32>() + gutter;
+    let flex_n = cols.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
+    let flex_w = ((total_w - fixed - 16.0) / flex_n).max(90.0);
+    let widths: Vec<f32> = cols.iter().map(|c| if c.width == 0.0 { flex_w } else { c.width }).collect();
+
+    // header
+    let (hr, _) = ui.allocate_exact_size(vec2(total_w, 30.0), Sense::hover());
+    ui.painter().rect_filled(hr, CornerRadius::same(8), CARD2);
+    let mut x = hr.left() + 10.0 + gutter;
+    for (i, c) in cols.iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(x, hr.top()), vec2(widths[i], hr.height()));
+        let resp = ui.interact(cell, ui.id().with(("hdr", i)), Sense::click());
+        let arrow = if sort.0 == i { if sort.1 { " ▼" } else { " ▲" } } else { "" };
+        let color = if sort.0 == i { ACCENT } else { DIM };
+        let (pos, al) = if c.right { (pos2(cell.right() - 10.0, cell.center().y), Align2::RIGHT_CENTER) } else { (pos2(cell.left(), cell.center().y), Align2::LEFT_CENTER) };
+        ui.painter().text(pos, al, format!("{}{}", c.title, arrow), FontId::proportional(12.5), color);
+        if resp.clicked() {
+            out.sort_col = Some(i);
+        }
+        if !c.help.is_empty() {
+            resp.on_hover_text(c.help);
+        }
+        x += widths[i];
+    }
+
+    ScrollArea::vertical().auto_shrink([false, false]).max_height(height).show_rows(ui, ROW_H, rows.len(), |ui, range| {
+        for ri in range {
+            let row = &rows[ri];
+            let (rect, resp) = ui.allocate_exact_size(vec2(total_w - 8.0, ROW_H), Sense::click());
+            let sel = selected == Some(row.id);
+            if sel {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), ACCENT.linear_multiply(0.22));
+                ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, ACCENT.linear_multiply(0.7)), egui::StrokeKind::Inside);
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), CARD);
+            } else if ri % 2 == 1 {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), CARD.linear_multiply(0.55));
+            }
+            let mut x = rect.left() + 10.0;
+            let mut toggled_here = false;
+            if let Some(ch) = row.check {
+                let cb = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(20.0, 20.0));
+                let cr = ui.interact(cb.expand(4.0), ui.id().with(("chk", row.id, ri)), Sense::click());
+                let on = ch;
+                ui.painter().rect_filled(cb, CornerRadius::same(5), if on { ACCENT } else { INSET });
+                ui.painter().rect_stroke(cb, CornerRadius::same(5), Stroke::new(1.5_f32, if on || cr.hovered() { ACCENT } else { BTN_BORDER }), egui::StrokeKind::Inside);
+                if on {
+                    ui.painter().line_segment([cb.left_center() + vec2(4.0, 1.0), cb.center() + vec2(-1.0, 4.5)], Stroke::new(2.0_f32, Color32::from_rgb(0x08, 0x10, 0x20)));
+                    ui.painter().line_segment([cb.center() + vec2(-1.0, 4.5), cb.right_center() + vec2(-3.5, -4.0)], Stroke::new(2.0_f32, Color32::from_rgb(0x08, 0x10, 0x20)));
+                }
+                if cr.clicked() {
+                    out.toggled = Some(row.id);
+                    toggled_here = true;
+                }
+                x += gutter;
+            }
+            for (ci, cell) in row.cells.iter().enumerate() {
+                let w = widths[ci];
+                let crect = Rect::from_min_size(pos2(x, rect.top()), vec2(w - 6.0, ROW_H));
+                let p = ui.painter().with_clip_rect(crect);
+                let right = cols[ci].right;
+                let (pos, al) = if right { (pos2(crect.right() - 4.0, crect.center().y), Align2::RIGHT_CENTER) } else { (pos2(crect.left(), crect.center().y), Align2::LEFT_CENTER) };
+                match cell {
+                    Cell::T(t) => {
+                        p.text(pos, al, t, FontId::proportional(13.5), TEXT);
+                    }
+                    Cell::C(t, c) => {
+                        p.text(pos, al, t, FontId::proportional(13.5), *c);
+                    }
+                    Cell::Bar(f, c, t) => {
+                        let bw = (crect.width() * 0.34).min(60.0);
+                        let br = Rect::from_min_size(pos2(crect.left(), crect.center().y - 4.0), vec2(bw, 8.0));
+                        p.rect_filled(br, CornerRadius::same(99), CARD2);
+                        let fr = Rect::from_min_size(br.min, vec2((bw * f.clamp(0.0, 1.0)).max(3.0), 8.0));
+                        p.rect_filled(fr, CornerRadius::same(99), *c);
+                        p.text(pos2(br.right() + 8.0, crect.center().y), Align2::LEFT_CENTER, t, FontId::proportional(13.0), TEXT);
+                    }
+                }
+                x += w;
+            }
+            if resp.clicked() && !toggled_here {
+                out.clicked = Some(row.id);
+            }
+        }
+    });
+    out
+}

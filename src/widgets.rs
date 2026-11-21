@@ -1,0 +1,481 @@
+//! Reusable painted widgets: cards, chips, bars, gauges, charts, stat rows.
+
+use std::collections::VecDeque;
+
+use eframe::egui::{
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Shape,
+    Stroke, StrokeKind, Ui,
+};
+
+use crate::diagnostics::Sev;
+use crate::icons::{self, Icon};
+use crate::level::Level;
+use crate::state::{stats, Stats};
+use crate::theme::*;
+
+// ---------------------------------------------------------------- containers
+
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // ui.columns() hands out *justified* layouts, which stretch every button
+            // to full width. Reset to a plain top-down layout inside cards.
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add).inner
+        })
+        .inner
+}
+
+/// Recessed panel inside a card (chart wells, code blocks).
+pub fn inset<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .fill(INSET)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add).inner
+        })
+        .inner
+}
+
+/// Section header with icon, used at the top of cards.
+pub fn section(ui: &mut Ui, icon: Icon, text: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = S2;
+        let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+        icons::paint(ui.painter(), r, icon, DIM);
+        ui.label(RichText::new(text).size(15.0).strong());
+    });
+    ui.add_space(S1);
+}
+
+pub fn title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).size(15.0).strong());
+}
+
+pub fn small_caps(ui: &mut Ui, text: &str) {
+    term_label(ui, RichText::new(text.to_uppercase()).size(11.0).color(DIM).strong(), text);
+}
+
+pub fn dim(ui: &mut Ui, text: impl Into<String>) {
+    ui.label(RichText::new(text.into()).color(DIM));
+}
+
+pub fn mono(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).monospace().size(12.5)
+}
+
+// ---------------------------------------------------------------- chips
+
+pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), color);
+    let size = galley.size() + vec2(16.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(99), color.linear_multiply(0.14));
+    ui.painter().rect_stroke(rect, CornerRadius::same(99), Stroke::new(1.0_f32, color.linear_multiply(0.6)), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+pub fn sev_color(s: Sev) -> Color32 {
+    match s {
+        Sev::Good => GOOD,
+        Sev::Note => INFO,
+        Sev::Warn => WARN,
+        Sev::Bad => BAD,
+    }
+}
+
+pub fn sev_icon(s: Sev) -> Icon {
+    match s {
+        Sev::Good => Icon::Good,
+        Sev::Note => Icon::Note,
+        Sev::Warn => Icon::Warn,
+        Sev::Bad => Icon::Bad,
+    }
+}
+
+/// Status = shape + word + colour, never colour alone.
+pub fn status_chip(ui: &mut Ui, s: Sev, text: &str) {
+    let c = sev_color(s);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), c);
+    let size = vec2(galley.size().x + 34.0, 24.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(99), c.linear_multiply(0.14));
+    ui.painter().rect_stroke(rect, CornerRadius::same(99), Stroke::new(1.0_f32, c.linear_multiply(0.6)), StrokeKind::Inside);
+    icons::square(ui.painter(), pos2(rect.left() + 14.0, rect.center().y), 14.0, sev_icon(s), c);
+    ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c);
+}
+
+/// Bare status icon (for dense tables and lists).
+pub fn status_icon(ui: &mut Ui, s: Sev, size: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    icons::paint(ui.painter(), r, sev_icon(s), sev_color(s));
+}
+
+// ---------------------------------------------------------------- text blocks
+
+pub fn explain(ui: &mut Ui, level: Level, b: &str, i: &str, a: &str) {
+    ui.add(egui::Label::new(RichText::new(level.pick(b, i, a)).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+}
+
+/// Compact "what is this?" banner tinted by the active level. Open by default for beginners,
+/// collapsed for experts (who want the data first).
+pub fn about(ui: &mut Ui, level: Level, heading: &str, b: &str, i: &str, a: &str) {
+    let c = level_color(level);
+    let id = ui.make_persistent_id(("about", heading, level as u8));
+    Frame::new()
+        .fill(c.gamma_multiply(0.08))
+        .stroke(Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, level == Level::Beginner);
+            state
+                .show_header(ui, |ui| {
+                    pill(ui, level.name(), c);
+                    ui.label(RichText::new(heading).strong());
+                })
+                .body(|ui| {
+                    ui.add_space(S1);
+                    explain(ui, level, b, i, a);
+                });
+        });
+}
+
+// ---------------------------------------------------------------- bars
+
+pub fn bar(ui: &mut Ui, frac: f32, color: Color32, height: f32) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(99), RAISED);
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.0 {
+        let r = Rect::from_min_size(rect.min, vec2((rect.width() * f).max(height), height));
+        ui.painter().rect_filled(r, CornerRadius::same(99), color);
+    }
+}
+
+/// Bar with tick marks at warning/critical thresholds (all fractions of full scale).
+pub fn threshold_bar(ui: &mut Ui, value: f32, warn: f32, bad: f32, height: f32) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, height + 8.0), Sense::hover());
+    let track = Rect::from_min_size(rect.min + vec2(0.0, 4.0), vec2(rect.width(), height));
+    ui.painter().rect_filled(track, CornerRadius::same(99), RAISED);
+    let col = if value >= bad { BAD } else if value >= warn { WARN } else { GOOD };
+    let f = value.clamp(0.0, 1.0);
+    ui.painter().rect_filled(Rect::from_min_size(track.min, vec2((track.width() * f).max(height), height)), CornerRadius::same(99), col);
+    for (t, c) in [(warn, WARN), (bad, BAD)] {
+        let x = track.left() + track.width() * t.clamp(0.0, 1.0);
+        ui.painter().line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.5_f32, c));
+    }
+}
+
+pub fn stacked_bar(ui: &mut Ui, segs: &[(f32, Color32)], height: f32) -> Rect {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(6), RAISED);
+    let mut x = rect.left();
+    for (f, c) in segs {
+        let sw = rect.width() * f.clamp(0.0, 1.0);
+        if sw > 0.5 {
+            ui.painter().rect_filled(Rect::from_min_size(pos2(x, rect.top()), vec2(sw, height)), CornerRadius::ZERO, *c);
+            x += sw;
+        }
+    }
+    ui.painter().rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+    rect
+}
+
+pub fn legend_dot(ui: &mut Ui, color: Color32, text: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+        ui.painter().rect_filled(r, CornerRadius::same(3), color);
+        ui.label(RichText::new(text).size(12.0).color(DIM));
+    });
+}
+
+/// Row of per-core cells; colour intensity = utilisation, number inside.
+pub fn heat_strip(ui: &mut Ui, values: &[f32]) {
+    let n = values.len().max(1);
+    let gap = 4.0;
+    let w = ui.available_width();
+    let cell = ((w - gap * (n as f32 - 1.0)) / n as f32).clamp(28.0, 64.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(gap, gap);
+        for (i, v) in values.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(cell, 44.0), Sense::hover());
+            let c = load_color(*v, 60.0, 85.0);
+            let t = (*v / 100.0).clamp(0.0, 1.0);
+            ui.painter().rect_filled(r, CornerRadius::same(6), INSET);
+            let fill = Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max);
+            ui.painter().rect_filled(fill, CornerRadius::same(6), c.linear_multiply(0.55));
+            ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+            ui.painter().text(r.center() - vec2(0.0, 6.0), Align2::CENTER_CENTER, format!("{:.0}", v), FontId::monospace(13.0), TEXT);
+            ui.painter().text(r.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, format!("c{}", i), FontId::proportional(10.0), DIM);
+            resp.on_hover_text(format!("Core {}: {:.1}% busy", i, v));
+        }
+    });
+}
+
+// ---------------------------------------------------------------- gauges & charts
+
+pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let c = rect.center();
+    let r = size * 0.42;
+    let th = size * 0.09;
+    let arc = |a0: f32, a1: f32| -> Vec<egui::Pos2> {
+        (0..=48).map(|k| {
+            let a = a0 + (a1 - a0) * k as f32 / 48.0;
+            pos2(c.x + r * a.cos(), c.y + r * a.sin())
+        }).collect()
+    };
+    let start = std::f32::consts::PI * 0.75;
+    let sweep = std::f32::consts::PI * 1.5;
+    ui.painter().add(Shape::line(arc(start, start + sweep), Stroke::new(th, RAISED)));
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.005 {
+        ui.painter().add(Shape::line(arc(start, start + sweep * f), Stroke::new(th, color)));
+    }
+    let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
+    ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), TEXT);
+    ui.painter().text(c + vec2(0.0, size * 0.17), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.12), DIM);
+}
+
+pub fn sparkline(ui: &mut Ui, data: &VecDeque<f32>, color: Color32, max: f32, height: f32) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+    let n = 90usize;
+    let start = data.len().saturating_sub(n);
+    let pts: Vec<f32> = data.iter().skip(start).cloned().collect();
+    if pts.len() < 2 {
+        return;
+    }
+    let m = max.max(0.0001);
+    let xs = |i: usize| rect.left() + rect.width() * (n - pts.len() + i) as f32 / (n - 1) as f32;
+    let ys = |v: f32| rect.bottom() - 2.0 - (rect.height() - 4.0) * (v / m).clamp(0.0, 1.0);
+    let line: Vec<egui::Pos2> = pts.iter().enumerate().map(|(i, v)| pos2(xs(i), ys(*v))).collect();
+    for k in 0..line.len() - 1 {
+        let q = vec![line[k], line[k + 1], pos2(line[k + 1].x, rect.bottom()), pos2(line[k].x, rect.bottom())];
+        ui.painter().add(Shape::convex_polygon(q, color.linear_multiply(0.16), Stroke::NONE));
+    }
+    ui.painter().add(Shape::line(line, Stroke::new(1.6_f32, color)));
+}
+
+pub struct Series<'a> {
+    pub data: &'a VecDeque<f32>,
+    pub color: Color32,
+    pub name: &'a str,
+}
+
+pub fn line_chart(ui: &mut Ui, series: &[Series], max: f32, height: f32, window: usize, fmt: &dyn Fn(f32) -> String) {
+    line_chart_t(ui, series, max, height, window, fmt, 1.0);
+}
+
+/// Like `line_chart`, with `secs` seconds between points (history charts use 60).
+pub fn line_chart_t(ui: &mut Ui, series: &[Series], max: f32, height: f32, window: usize, fmt: &dyn Fn(f32) -> String, secs: f32) {
+    let longest = series.iter().map(|s| s.data.len()).max().unwrap_or(0);
+    let window = window.min(longest.max(30)).max(10);
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, CornerRadius::same(8), INSET);
+    p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+    let plot = Rect::from_min_max(rect.min + vec2(80.0, 10.0), rect.max - vec2(12.0, 22.0));
+    for k in 0..=4 {
+        let f = k as f32 / 4.0;
+        let y = plot.bottom() - plot.height() * f;
+        p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0_f32, BORDER.linear_multiply(0.7)));
+        p.text(pos2(plot.left() - 8.0, y), Align2::RIGHT_CENTER, fmt(max * f), FontId::monospace(10.5), DIM);
+    }
+    p.text(pos2(plot.left(), plot.bottom() + 5.0), Align2::LEFT_TOP, format!("{} ago", crate::level::duration((window as f32 * secs) as u64)), FontId::proportional(11.0), DIM);
+    p.text(pos2(plot.right(), plot.bottom() + 5.0), Align2::RIGHT_TOP, "now", FontId::proportional(11.0), DIM);
+    let m = max.max(0.0001);
+    let xs = |len: usize, i: usize| plot.left() + plot.width() * (window - len + i) as f32 / (window - 1) as f32;
+    let ys = |v: f32| plot.bottom() - plot.height() * (v / m).clamp(0.0, 1.0);
+    for (si, s) in series.iter().enumerate() {
+        let start = s.data.len().saturating_sub(window);
+        let pts: Vec<f32> = s.data.iter().skip(start).cloned().collect();
+        if pts.len() < 2 {
+            continue;
+        }
+        let line: Vec<egui::Pos2> = pts.iter().enumerate().map(|(i, v)| pos2(xs(pts.len(), i), ys(*v))).collect();
+        if si == 0 {
+            for k in 0..line.len() - 1 {
+                let q = vec![line[k], line[k + 1], pos2(line[k + 1].x, plot.bottom()), pos2(line[k].x, plot.bottom())];
+                p.add(Shape::convex_polygon(q, s.color.linear_multiply(0.15), Stroke::NONE));
+            }
+        }
+        p.add(Shape::line(line, Stroke::new(1.8_f32, s.color)));
+    }
+    if let Some(h) = resp.hover_pos() {
+        if plot.contains(h) {
+            let len = series.first().map(|s| s.data.len().min(window)).unwrap_or(0);
+            if len > 1 {
+                let frac = (h.x - plot.left()) / plot.width();
+                let back = ((1.0 - frac) * (window - 1) as f32).round() as usize;
+                if back < len {
+                    let x = plot.right() - plot.width() * back as f32 / (window - 1) as f32;
+                    p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0_f32, DIM));
+                    let mut text = format!("{} ago", crate::level::duration((back as f32 * secs) as u64));
+                    for s in series {
+                        let i = s.data.len() - 1 - back.min(s.data.len() - 1);
+                        text.push_str(&format!("\n{}: {}", s.name, fmt(s.data[i])));
+                    }
+                    let galley = p.layout(text, FontId::proportional(12.0), TEXT, 240.0);
+                    let sz = galley.size() + vec2(14.0, 10.0);
+                    let mut tl = pos2(x + 10.0, plot.top() + 6.0);
+                    if tl.x + sz.x > rect.right() {
+                        tl.x = x - 10.0 - sz.x;
+                    }
+                    p.rect_filled(Rect::from_min_size(tl, sz), CornerRadius::same(6), RAISED);
+                    p.rect_stroke(Rect::from_min_size(tl, sz), CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+                    p.galley(tl + vec2(7.0, 5.0), galley, TEXT);
+                }
+            }
+        }
+    }
+    ui.horizontal(|ui| {
+        for s in series {
+            legend_dot(ui, s.color, s.name);
+        }
+    });
+}
+
+/// "min avg max p95" read-out for a series over `window` samples.
+pub fn stats_row(ui: &mut Ui, data: &VecDeque<f32>, window: usize, fmt: &dyn Fn(f32) -> String) -> Stats {
+    let s = stats(data, window);
+    ui.horizontal_wrapped(|ui| {
+        for (k, v) in [("min", s.min), ("avg", s.mean), ("p95", s.p95), ("max", s.max), ("now", s.last)] {
+            ui.label(RichText::new(k).size(11.5).color(DIM));
+            ui.label(mono(fmt(v)).strong());
+            ui.add_space(S2);
+        }
+    });
+    s
+}
+
+// ---------------------------------------------------------------- controls & numbers
+
+/// Segmented chip row; returns the new index if changed.
+pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Option<usize> {
+    let mut out = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (i, l) in labels.iter().enumerate() {
+            let on = i == current;
+            let text = RichText::new(*l).color(if on { Color32::from_rgb(0x0B, 0x12, 0x22) } else { TEXT }).strong();
+            let b = egui::Button::new(text)
+                .fill(if on { color } else { RAISED })
+                .stroke(Stroke::new(1.0_f32, if on { color } else { BORDER }))
+                .corner_radius(CornerRadius::same(99));
+            if ui.add(b).clicked() {
+                out = Some(i);
+            }
+        }
+    });
+    out
+}
+
+pub fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        term_label(ui, RichText::new(label.to_uppercase()).size(10.5).color(DIM).strong(), label);
+        ui.label(RichText::new(value).size(20.0).color(color).strong());
+    });
+}
+
+pub fn kv(ui: &mut Ui, k: &str, v: &str) {
+    ui.horizontal_wrapped(|ui| {
+        term_label(ui, RichText::new(k).color(DIM), k);
+        ui.label(RichText::new(v).strong());
+    });
+}
+
+pub fn kv_help(ui: &mut Ui, k: &str, v: &str, help: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(k).color(DIM)).on_hover_text(help);
+        ui.label(RichText::new(v).strong()).on_hover_text(help);
+    });
+}
+
+/// Aligned two-column key/value block.
+pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(&str, String)]) {
+    egui::Grid::new(id).num_columns(2).spacing([S4, 4.0]).show(ui, |ui| {
+        for (k, v) in rows {
+            term_label(ui, RichText::new(*k).color(DIM), k);
+            ui.label(mono(v.clone()));
+            ui.end_row();
+        }
+    });
+}
+
+// ---------------------------------------------------------------- buttons
+
+/// Standard button: clearly visible fill and border, comfortable hit area.
+pub fn btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new(text.into()).size(13.5)).min_size(vec2(0.0, 32.0)))
+}
+
+/// Compact button for dense rows (still a 28 px target).
+pub fn small_btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new(text.into()).size(12.5)).min_size(vec2(0.0, 28.0)))
+}
+
+/// The one main action on a screen.
+pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text.into()).size(14.0).strong().color(Color32::from_rgb(0x08, 0x10, 0x20)))
+            .fill(ACCENT)
+            .stroke(Stroke::new(1.5_f32, Color32::from_rgb(0x93, 0xC5, 0xFD)))
+            .min_size(vec2(0.0, 36.0)),
+    )
+}
+
+/// Destructive action.
+pub fn danger(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text.into()).size(13.5).strong().color(Color32::WHITE))
+            .fill(Color32::from_rgb(0xB9, 0x3A, 0x4A))
+            .stroke(Stroke::new(1.5_f32, BAD))
+            .min_size(vec2(0.0, 32.0)),
+    )
+}
+
+/// Two-state toggle that looks like a button.
+pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
+    let (fill, stroke, col) = if on {
+        (ACCENT.linear_multiply(0.30), ACCENT, TEXT)
+    } else {
+        (BTN, BTN_BORDER, DIM)
+    };
+    ui.add(egui::Button::new(RichText::new(text).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)))
+}
+
+// ---------------------------------------------------------------- glossary links
+
+/// A label that opens the glossary when it matches a known term; plain label otherwise.
+pub fn term_label(ui: &mut Ui, text: RichText, key: &str) -> egui::Response {
+    match crate::glossary::find(key) {
+        Some(t) => {
+            let resp = ui.add(egui::Label::new(text).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.hovered() {
+                let r = resp.rect;
+                ui.painter().line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0_f32, ACCENT));
+            }
+            if resp.clicked() {
+                crate::glossary::open(ui.ctx(), t.title);
+            }
+            resp.on_hover_text("Click to learn what this means")
+        }
+        None => ui.label(text),
+    }
+}
