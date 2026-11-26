@@ -46,17 +46,17 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             let f = |v: u64| if level == Level::Advanced { level::bits_rate(v) } else { level::rate(v) };
-            stat(ui, level.pick("Downloading", "Download", "Receive (RX)"), &f(s.net_rx_bps), CYAN);
+            stat(ui, level.pick("Downloading", "Download", "Receive (RX)"), &f(s.net_rx_bps), c_cyan());
             ui.add_space(30.0);
-            stat(ui, level.pick("Uploading", "Upload", "Transmit (TX)"), &f(s.net_tx_bps), GOOD);
+            stat(ui, level.pick("Uploading", "Upload", "Transmit (TX)"), &f(s.net_tx_bps), c_good());
             ui.add_space(30.0);
             let rx: u64 = s.nets.iter().filter(|n| !n.name.starts_with("lo")).map(|n| n.rx_total).sum();
             let tx: u64 = s.nets.iter().filter(|n| !n.name.starts_with("lo")).map(|n| n.tx_total).sum();
-            stat(ui, level.pick("Since the Mac started", "Total since boot", "Total since boot (RX/TX)"), &format!("{} / {}", level::bytes(rx), level::bytes(tx)), TEXT);
+            stat(ui, level.pick("Since the computer started", "Total since boot", "Total since boot (RX/TX)"), &format!("{} / {}", level::bytes(rx), level::bytes(tx)), c_text());
         });
         ui.add_space(6.0);
         let max = History::max_of(&c.hist.net_rx, 50_000.0).max(History::max_of(&c.hist.net_tx, 50_000.0)) * 1.15;
-        line_chart(ui, &[Series { data: &c.hist.net_rx, color: CYAN, name: "Download" }, Series { data: &c.hist.net_tx, color: GOOD, name: "Upload" }], max, 170.0, st.window, &|v| if level == Level::Advanced { level::bits_rate(v as u64) } else { level::rate(v as u64) });
+        line_chart(ui, &[Series { data: &c.hist.net_rx, color: c_cyan(), name: "Download" }, Series { data: &c.hist.net_tx, color: c_good(), name: "Upload" }], max, 170.0, st.window, &|v| if level == Level::Advanced { level::bits_rate(v as u64) } else { level::rate(v as u64) });
     });
     ui.add_space(10.0);
 
@@ -83,12 +83,12 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
             match res {
                 Some(Ok(ms)) => {
                     st.probing = false;
-                    let (word, col) = if ms < 60 { ("Excellent", GOOD) } else if ms < 150 { ("Good", GOOD) } else if ms < 400 { ("Slow", WARN) } else { ("Very slow", BAD) };
+                    let (word, col) = if ms < 60 { ("Excellent", c_good()) } else if ms < 150 { ("Good", c_good()) } else if ms < 400 { ("Slow", c_warn()) } else { ("Very slow", c_bad()) };
                     ui.label(RichText::new(format!("{} - {} ms", word, ms)).color(col).strong());
                 }
                 Some(Err(e)) => {
                     st.probing = false;
-                    ui.label(RichText::new(level.pick("Could not reach the internet.", "Connection failed.", &format!("connect() failed: {}", e))).color(BAD));
+                    ui.label(RichText::new(level.pick("Could not reach the internet.", "Connection failed.", &format!("connect() failed: {}", e))).color(c_bad()));
                 }
                 None => {
                     if st.probing {
@@ -121,7 +121,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
                     (Level::Beginner, x) if x.starts_with("utun") => format!("Private tunnel / VPN ({})", x),
                     _ => n.name.clone(),
                 }).strong());
-                pill(ui, "Connected", GOOD);
+                pill(ui, "Connected", c_good());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("down {} · up {}", level::rate(n.rx_bps), level::rate(n.tx_bps)));
                 });
@@ -215,7 +215,7 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
         section(ui, Icon::Network, "Interfaces");
         egui::Grid::new("if_table").num_columns(8).spacing([S4, 5.0]).show(ui, |ui| {
             for h in ["Name", "Addresses", "MAC", "RX/s", "TX/s", "RX total", "TX total", "Errors in/out"] {
-                ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
             }
             ui.end_row();
             let mut v: Vec<&crate::data::NetIf> = s.nets.iter().collect();
@@ -223,7 +223,7 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
             for n in v {
                 ui.label(RichText::new(&n.name).strong());
                 ui.label(mono(if n.ips.is_empty() { "-".to_string() } else { n.ips.iter().take(2).cloned().collect::<Vec<_>>().join(", ") }));
-                ui.label(mono(&n.mac).color(DIM));
+                ui.label(mono(&n.mac).color(c_dim()));
                 ui.label(mono(level::bits_rate(n.rx_bps)));
                 ui.label(mono(level::bits_rate(n.tx_bps)));
                 ui.label(mono(level::bytes(n.rx_total)));
@@ -277,10 +277,10 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
                         Cell::T(x.proto.clone()),
                         Cell::T(x.local.clone()),
                         Cell::T(if x.remote.is_empty() { "*".into() } else { x.remote.clone() }),
-                        Cell::C(x.state.clone(), match x.state.as_str() { "ESTABLISHED" => GOOD, "LISTEN" => INFO, _ => DIM }),
+                        Cell::C(x.state.clone(), match x.state.as_str() { "ESTABLISHED" => c_good(), "LISTEN" => c_info(), _ => c_dim() }),
                         Cell::T(x.pid.to_string()),
                         Cell::T(x.process.clone()),
-                        Cell::C(level::port_name(port).unwrap_or("").to_string(), DIM),
+                        Cell::C(level::port_name(port).unwrap_or("").to_string(), c_dim()),
                     ],
                 }
             })
@@ -307,13 +307,13 @@ fn net_apps_card(ui: &mut Ui, c: &Ctx) {
                 ui.label(RichText::new(&a.name).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(match level {
-                        Level::Beginner => RichText::new(if a.rx_bps > a.tx_bps { format!("downloading {}", level::rate(a.rx_bps)) } else { format!("uploading {}", level::rate(a.tx_bps)) }).color(DIM),
+                        Level::Beginner => RichText::new(if a.rx_bps > a.tx_bps { format!("downloading {}", level::rate(a.rx_bps)) } else { format!("uploading {}", level::rate(a.tx_bps)) }).color(c_dim()),
                         Level::Intermediate => mono(format!("down {}   up {}", level::rate(a.rx_bps), level::rate(a.tx_bps))),
                         Level::Advanced => mono(format!("pid {}  rx {}  tx {}", a.pid, level::bits_rate(a.rx_bps), level::bits_rate(a.tx_bps))),
                     });
                 });
             });
-            bar(ui, (a.rx_bps + a.tx_bps) as f32 / mx as f32, INFO, 6.0);
+            bar(ui, (a.rx_bps + a.tx_bps) as f32 / mx as f32, c_info(), 6.0);
         }
         if let Some(day) = c.usage.days.get(&crate::history::today_key()) {
             if !day.net.is_empty() {

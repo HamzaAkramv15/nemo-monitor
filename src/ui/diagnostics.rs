@@ -63,10 +63,10 @@ impl DiagState {
 
 fn health_word(score: u32) -> (&'static str, Color32) {
     match score {
-        90..=100 => ("Great", GOOD),
-        75..=89 => ("Good", GOOD),
-        55..=74 => ("Fair", WARN),
-        _ => ("Poor", BAD),
+        90..=100 => ("Great", c_good()),
+        75..=89 => ("Good", c_good()),
+        55..=74 => ("Fair", c_warn()),
+        _ => ("Poor", c_bad()),
     }
 }
 
@@ -94,7 +94,7 @@ fn actions(ui: &mut Ui, _c: &Ctx, _st: &mut DiagState) {
 fn toast(ui: &mut Ui, st: &DiagState) {
     if let Some((m, t)) = &st.msg {
         if t.elapsed().as_secs() < 6 {
-            ui.label(RichText::new(m).color(GOOD));
+            ui.label(RichText::new(m).color(c_good()));
         }
     }
 }
@@ -126,16 +126,16 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             ui.vertical(|ui| {
                 ui.add_space(S2);
                 ui.label(RichText::new(match w {
-                    Sev::Good => "Your Mac is in great shape",
-                    Sev::Note => "Your Mac is doing fine",
-                    Sev::Warn => "Your Mac needs a little care",
-                    Sev::Bad => "Your Mac needs attention",
+                    Sev::Good => "Your computer is in great shape",
+                    Sev::Note => "Your computer is doing fine",
+                    Sev::Warn => "Your computer needs a little care",
+                    Sev::Bad => "Your computer needs attention",
                 }).size(26.0).strong());
                 ui.add(egui::Label::new(RichText::new(match todo.len() {
                     0 => "We checked your speed, memory, storage, battery, internet and more. Nothing needs your attention.".to_string(),
                     1 => "We checked everything. There is 1 thing worth doing - it is listed below.".to_string(),
                     n => format!("We checked everything. There are {} things worth doing - they are listed below, most important first.", n),
-                }).color(DIM).size(15.0)).wrap());
+                }).color(c_dim()).size(15.0)).wrap());
                 ui.add_space(S2);
                 ui.horizontal(|ui| {
                     actions(ui, c, st);
@@ -157,7 +157,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         }
         for (i, ch) in todo.iter().enumerate() {
             ui.add_space(S1);
-            egui::Frame::new().fill(INSET).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+            egui::Frame::new().fill(c_inset()).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
@@ -168,7 +168,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                             ui.label(RichText::new(&ch.title).size(16.0).strong());
                             status_chip(ui, ch.sev, sev_word_plain(ch.sev));
                         });
-                        ui.add(egui::Label::new(RichText::new(&ch.b).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+                        ui.add(egui::Label::new(RichText::new(&ch.b).color(c_text())).wrap());
                         if !ch.steps.is_empty() {
                             ui.add_space(S1);
                             for (n, s) in ch.steps.iter().enumerate() {
@@ -207,7 +207,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     status_icon(ui, ch.sev, 18.0);
                     ui.label(RichText::new(&ch.title).strong());
                 });
-                ui.add(egui::Label::new(RichText::new(&ch.b).color(DIM)).wrap());
+                ui.add(egui::Label::new(RichText::new(&ch.b).color(c_dim())).wrap());
                 ui.add_space(S1);
             }
         });
@@ -218,8 +218,8 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
     let sev = worst_in(c.findings, cat);
     let selected = st.cat == Some(cat);
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(if selected { 1.5_f32 } else { 1.0_f32 }, if selected { ACCENT } else { BORDER }))
+        .fill(c_card())
+        .stroke(egui::Stroke::new(if selected { 1.5_f32 } else { 1.0_f32 }, if selected { c_accent() } else { c_border() }))
         .corner_radius(egui::CornerRadius::same(10))
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
@@ -227,7 +227,7 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
             ui.set_min_height(112.0);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
-                icons::paint(ui.painter(), r, cat.icon(), DIM);
+                icons::paint(ui.painter(), r, cat.icon(), c_dim());
                 ui.label(RichText::new(cat.plain()).size(16.0).strong());
             });
             ui.add_space(S1);
@@ -239,7 +239,7 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
                 v
             };
             for ch in worst_first.iter().take(2) {
-                ui.add(egui::Label::new(RichText::new(&ch.short).color(DIM).size(13.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(&ch.short).color(c_dim()).size(13.0)).wrap());
             }
             ui.add_space(S1);
             if small_btn(ui, if selected { "Hide details" } else { "Details" }).clicked() {
@@ -284,7 +284,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         ui.add_space(S1);
         ui.horizontal(|ui| {
             dim(ui, "Show:");
-            if let Some(i) = chips(ui, &["All checks", "Attention and problems", "Problems only"], st.filter, INFO) {
+            if let Some(i) = chips(ui, &["All checks", "Attention and problems", "Problems only"], st.filter, c_info()) {
                 st.filter = i;
             }
         });
@@ -326,10 +326,10 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             check: None, id: i as u64,
             cells: vec![
                 Cell::C(format!("{}  {}", match x.sev { Sev::Good => "OK", Sev::Note => "i", Sev::Warn => "!", Sev::Bad => "x" }, x.sev.label()), sev_color(x.sev)),
-                Cell::C(x.cat.name().to_string(), DIM),
+                Cell::C(x.cat.name().to_string(), c_dim()),
                 Cell::T(x.title.clone()),
                 Cell::T(x.measured.clone()),
-                Cell::C(x.normal.clone(), DIM),
+                Cell::C(x.normal.clone(), c_dim()),
             ],
         })
         .collect();
@@ -360,7 +360,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                 card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         status_chip(ui, ch.sev, ch.sev.label());
-                        pill(ui, ch.cat.name(), DIM);
+                        pill(ui, ch.cat.name(), c_dim());
                     });
                     ui.add_space(S1);
                     ui.label(RichText::new(&ch.title).size(18.0).strong());
@@ -417,26 +417,26 @@ fn metric_chart(ui: &mut Ui, c: &Ctx, m: Metric) {
     let w = 120;
     match m {
         Metric::Cpu => {
-            line_chart(ui, &[Series { data: &c.hist.cpu, color: ACCENT, name: "CPU %" }], 100.0, 150.0, w, &|v| format!("{:.0}%", v));
+            line_chart(ui, &[Series { data: &c.hist.cpu, color: c_accent(), name: "CPU %" }], 100.0, 150.0, w, &|v| format!("{:.0}%", v));
             stats_row(ui, &c.hist.cpu, 300, &|v| format!("{:.1}%", v));
         }
         Metric::Load => {
             let mx = (c.snap.cores.len() as f32 * 2.0).max(History::max_of(&c.hist.load1, 1.0));
-            line_chart(ui, &[Series { data: &c.hist.load1, color: VIOLET, name: "load (1 min)" }], mx, 150.0, w, &|v| format!("{:.1}", v));
+            line_chart(ui, &[Series { data: &c.hist.load1, color: c_violet(), name: "load (1 min)" }], mx, 150.0, w, &|v| format!("{:.1}", v));
             stats_row(ui, &c.hist.load1, 300, &|v| format!("{:.2}", v));
         }
         Metric::Mem => {
-            line_chart(ui, &[Series { data: &c.hist.mem, color: VIOLET, name: "RAM used %" }], 100.0, 150.0, w, &|v| format!("{:.0}%", v));
+            line_chart(ui, &[Series { data: &c.hist.mem, color: c_violet(), name: "RAM used %" }], 100.0, 150.0, w, &|v| format!("{:.0}%", v));
             stats_row(ui, &c.hist.mem, 300, &|v| format!("{:.1}%", v));
         }
         Metric::DiskWrite => {
             let mx = History::max_of(&c.hist.disk_w, 1e6).max(History::max_of(&c.hist.disk_r, 1e6)) * 1.1;
-            line_chart(ui, &[Series { data: &c.hist.disk_w, color: GOOD, name: "write" }, Series { data: &c.hist.disk_r, color: INFO, name: "read" }], mx, 150.0, w, &|v| level::rate(v as u64));
+            line_chart(ui, &[Series { data: &c.hist.disk_w, color: c_good(), name: "write" }, Series { data: &c.hist.disk_r, color: c_info(), name: "read" }], mx, 150.0, w, &|v| level::rate(v as u64));
             stats_row(ui, &c.hist.disk_w, 300, &|v| level::rate(v as u64));
         }
         Metric::NetRx => {
             let mx = History::max_of(&c.hist.net_rx, 5e4).max(History::max_of(&c.hist.net_tx, 5e4)) * 1.1;
-            line_chart(ui, &[Series { data: &c.hist.net_rx, color: INFO, name: "down" }, Series { data: &c.hist.net_tx, color: GOOD, name: "up" }], mx, 150.0, w, &|v| level::bits_rate(v as u64));
+            line_chart(ui, &[Series { data: &c.hist.net_rx, color: c_info(), name: "down" }, Series { data: &c.hist.net_tx, color: c_good(), name: "up" }], mx, 150.0, w, &|v| level::bits_rate(v as u64));
             stats_row(ui, &c.hist.net_rx, 300, &|v| level::bits_rate(v as u64));
         }
     }
@@ -449,15 +449,15 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         ui.horizontal(|ui| {
             stat(ui, "Score", &format!("{}", sc), health_word(sc).1);
             ui.add_space(S4);
-            stat(ui, "Checks", &c.findings.len().to_string(), TEXT);
+            stat(ui, "Checks", &c.findings.len().to_string(), c_text());
             ui.add_space(S4);
-            stat(ui, "Problems", &count(Sev::Bad).to_string(), if count(Sev::Bad) > 0 { BAD } else { DIM });
+            stat(ui, "Problems", &count(Sev::Bad).to_string(), if count(Sev::Bad) > 0 { c_bad() } else { c_dim() });
             ui.add_space(S4);
-            stat(ui, "Attention", &count(Sev::Warn).to_string(), if count(Sev::Warn) > 0 { WARN } else { DIM });
+            stat(ui, "Attention", &count(Sev::Warn).to_string(), if count(Sev::Warn) > 0 { c_warn() } else { c_dim() });
             ui.add_space(S4);
-            stat(ui, "Notes", &count(Sev::Note).to_string(), INFO);
+            stat(ui, "Notes", &count(Sev::Note).to_string(), c_info());
             ui.add_space(S4);
-            stat(ui, "Sample", &format!("{} s history", c.hist.cpu.len()), TEXT);
+            stat(ui, "Sample", &format!("{} s history", c.hist.cpu.len()), c_text());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| actions(ui, c, st));
@@ -485,20 +485,20 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     ui.add_space(S1);
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
-                        icons::paint(ui.painter(), r, cat.icon(), DIM);
+                        icons::paint(ui.painter(), r, cat.icon(), c_dim());
                         ui.label(RichText::new(cat.name()).strong());
                     });
                     for ch in c.findings.iter().filter(|x| x.cat == cat) {
                         let on = st.sel == Some(ch.id);
                         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), egui::Sense::click());
                         if on {
-                            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), ACCENT.linear_multiply(0.22));
+                            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), c_accent().linear_multiply(0.22));
                         } else if resp.hovered() {
-                            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), RAISED);
+                            ui.painter().rect_filled(rect, egui::CornerRadius::same(6), c_raised());
                         }
                         icons::square(ui.painter(), rect.left_center() + vec2(14.0, 0.0), 14.0, sev_icon(ch.sev), sev_color(ch.sev));
                         let p = ui.painter().with_clip_rect(rect);
-                        p.text(rect.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, &ch.title, egui::FontId::proportional(12.5), if on { TEXT } else { Color32::from_rgb(0xC9, 0xD3, 0xE3) });
+                        p.text(rect.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, &ch.title, egui::FontId::proportional(12.5), if on { c_text() } else { c_dim() });
                         if resp.clicked() {
                             st.sel = Some(ch.id);
                         }
@@ -513,24 +513,24 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     status_chip(ui, ch.sev, ch.sev.label());
-                    pill(ui, ch.cat.name(), DIM);
-                    pill(ui, ch.id, FAINT);
+                    pill(ui, ch.cat.name(), c_dim());
+                    pill(ui, ch.id, c_faint());
                 });
                 ui.label(RichText::new(&ch.title).size(20.0).strong());
                 ui.add_space(S1);
-                ui.add(egui::Label::new(RichText::new(&ch.a).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+                ui.add(egui::Label::new(RichText::new(&ch.a).color(c_text())).wrap());
                 ui.add_space(S3);
                 small_caps(ui, "Evidence and provenance");
                 egui::Grid::new("evidence").num_columns(4).spacing([S4, 5.0]).striped(false).show(ui, |ui| {
                     for h in ["Metric", "Value", "Limit", "Source"] {
-                        ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                        ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
                     }
                     ui.end_row();
                     for e in &ch.evidence {
                         ui.label(&e.label);
                         ui.label(mono(&e.value).strong());
-                        ui.label(mono(&e.limit).color(DIM));
-                        ui.label(RichText::new(e.source).size(12.0).color(FAINT));
+                        ui.label(mono(&e.limit).color(c_dim()));
+                        ui.label(RichText::new(e.source).size(12.0).color(c_faint()));
                         ui.end_row();
                     }
                 });
@@ -607,9 +607,9 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                 egui::ScrollArea::vertical().max_height(220.0).id_salt("diaglog").show(ui, |ui| {
                     for e in st.log.iter().take(20) {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(mono(&e.at).color(FAINT));
+                            ui.label(mono(&e.at).color(c_faint()));
                             status_icon(ui, e.from, 13.0);
-                            ui.label(RichText::new(">").color(FAINT));
+                            ui.label(RichText::new(">").color(c_faint()));
                             status_icon(ui, e.to, 13.0);
                             ui.label(RichText::new(&e.title).size(12.5));
                         });

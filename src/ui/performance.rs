@@ -18,12 +18,12 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut PerfState) {
         st.window = 120;
     }
     ui.horizontal(|ui| {
-        if let Some(i) = chips(ui, &["Processor", "Memory", "Power & heat"], st.tab, ACCENT) {
+        if let Some(i) = chips(ui, &["Processor", "Memory", "Power & heat"], st.tab, c_accent()) {
             st.tab = i;
         }
         ui.add_space(14.0);
         dim(ui, "History:");
-        if let Some(i) = chips(ui, &["1 min", "2 min", "5 min"], match st.window { 60 => 0, 120 => 1, _ => 2 }, CYAN) {
+        if let Some(i) = chips(ui, &["1 min", "2 min", "5 min"], match st.window { 60 => 0, 120 => 1, _ => 2 }, c_cyan()) {
             st.window = [60, 120, 300][i];
         }
     });
@@ -50,20 +50,20 @@ fn cpu(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         ui.horizontal(|ui| {
             stat(ui, level.pick("Busy", "Usage", "Utilisation"), &format!("{:.0}%", s.cpu_total), load_color(s.cpu_total, 60.0, 85.0));
             ui.add_space(24.0);
-            stat(ui, level.pick("Helpers working", "Cores", "Cores (phys/logical)"), &if level == Level::Advanced { format!("{} / {}", s.physical_cores, s.cores.len()) } else { s.cores.len().to_string() }, TEXT);
+            stat(ui, level.pick("Helpers working", "Cores", "Cores (phys/logical)"), &if level == Level::Advanced { format!("{} / {}", s.physical_cores, s.cores.len()) } else { s.cores.len().to_string() }, c_text());
             if level != Level::Beginner && s.cpu_freq_mhz > 0 {
                 ui.add_space(24.0);
-                stat(ui, "Max speed", &format!("{:.2} GHz", s.cpu_freq_mhz as f32 / 1000.0), TEXT);
+                stat(ui, "Max speed", &format!("{:.2} GHz", s.cpu_freq_mhz as f32 / 1000.0), c_text());
             }
             if level == Level::Advanced {
                 ui.add_space(24.0);
-                stat(ui, "Load 1/5/15", &format!("{:.2}  {:.2}  {:.2}", s.load.0, s.load.1, s.load.2), TEXT);
+                stat(ui, "Load 1/5/15", &format!("{:.2}  {:.2}  {:.2}", s.load.0, s.load.1, s.load.2), c_text());
             }
             ui.add_space(24.0);
-            stat(ui, "Switched on", &level::duration(s.uptime), TEXT);
+            stat(ui, "Switched on", &level::duration(s.uptime), c_text());
         });
         ui.add_space(8.0);
-        line_chart(ui, &[Series { data: &c.hist.cpu, color: ACCENT, name: "CPU %" }], 100.0, 190.0, st.window, &|v| format!("{:.0}%", v));
+        line_chart(ui, &[Series { data: &c.hist.cpu, color: c_accent(), name: "CPU %" }], 100.0, 190.0, st.window, &|v| format!("{:.0}%", v));
     });
     ui.add_space(10.0);
     if level == Level::Intermediate {
@@ -73,7 +73,7 @@ fn cpu(ui: &mut Ui, c: &Ctx, st: &PerfState) {
             let cols = if level == Level::Advanced { 2 } else { 3 };
             egui::Grid::new("cores").num_columns(cols * 2).spacing([14.0, 6.0]).show(ui, |ui| {
                 for (i, v) in s.cores.iter().enumerate() {
-                    ui.label(RichText::new(format!("core {}", i)).color(DIM));
+                    ui.label(RichText::new(format!("core {}", i)).color(c_dim()));
                     ui.allocate_ui(vec2(190.0, 14.0), |ui| {
                         ui.horizontal(|ui| {
                             ui.allocate_ui(vec2(130.0, 14.0), |ui| bar(ui, v / 100.0, load_color(*v, 60.0, 85.0), 8.0));
@@ -116,7 +116,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         ui,
         level,
         "Memory (RAM)",
-        "Memory is your computer's desk: the bigger it is, the more open things it can keep in front of it. When the desk is full, the Mac puts things in a drawer (the drive), which is much slower. A full desk is normal - macOS fills spare space on purpose.",
+        "Memory is your computer's desk: the bigger it is, the more open things it can keep in front of it. When the desk is full, the computer puts things in a drawer (the drive), which is much slower. A full desk is normal - macOS fills spare space on purpose.",
         "RAM holds the data of running programs. macOS keeps recently used data cached and compresses idle memory before it resorts to swap. What matters is not how full memory is, but whether swap use is growing and the system feels slow ('memory pressure').",
         "Breakdown from vm_stat: wired (kernel, cannot be paged), active, inactive (reclaimable cache), compressed (compressor pool), free. Swap in/out counters show actual paging activity; growing swapouts under load indicate genuine pressure.",
     );
@@ -126,9 +126,9 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         ui.horizontal(|ui| {
             stat(ui, level.pick("In use", "Used", "Used"), &if level == Level::Beginner { level::bytes_words(s.mem_used) } else { level::bytes(s.mem_used) }, load_color(pct, 75.0, 90.0));
             ui.add_space(24.0);
-            stat(ui, level.pick("Total", "Installed", "Physical"), &level::bytes(s.mem_total), TEXT);
+            stat(ui, level.pick("Total", "Installed", "Physical"), &level::bytes(s.mem_total), c_text());
             ui.add_space(24.0);
-            stat(ui, level.pick("Overflow on drive", "Swap used", "Swap used / total"), &if level == Level::Advanced { format!("{} / {}", level::bytes(s.swap_used), level::bytes(s.swap_total)) } else { level::bytes(s.swap_used) }, if s.swap_used > 2_000_000_000 { WARN } else { TEXT });
+            stat(ui, level.pick("Overflow on drive", "Swap used", "Swap used / total"), &if level == Level::Advanced { format!("{} / {}", level::bytes(s.swap_used), level::bytes(s.swap_total)) } else { level::bytes(s.swap_used) }, if s.swap_used > 2_000_000_000 { c_warn() } else { c_text() });
         });
         ui.add_space(8.0);
         if let (Some(vm), true) = (&c.slow.vm, level != Level::Beginner) {
@@ -139,14 +139,14 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
             let inactive = (vm.inactive * ps) as f32;
             let comp = (vm.compressed * ps) as f32;
             let free = ((vm.free + vm.speculative) * ps) as f32;
-            let segs = [(wired / total, ACCENT), (active / total, VIOLET), (comp / total, WARN), (inactive / total, CYAN.linear_multiply(0.7)), (free / total, GOOD.linear_multiply(0.7))];
+            let segs = [(wired / total, c_accent()), (active / total, c_violet()), (comp / total, c_warn()), (inactive / total, c_cyan().linear_multiply(0.7)), (free / total, c_good().linear_multiply(0.7))];
             stacked_bar(ui, &segs, 26.0);
             ui.horizontal_wrapped(|ui| {
-                legend_dot(ui, ACCENT, &format!("Wired {}", level::bytes(wired as u64)));
-                legend_dot(ui, VIOLET, &format!("Active {}", level::bytes(active as u64)));
-                legend_dot(ui, WARN, &format!("Compressed {}", level::bytes(comp as u64)));
-                legend_dot(ui, CYAN.linear_multiply(0.7), &format!("Inactive (cache) {}", level::bytes(inactive as u64)));
-                legend_dot(ui, GOOD.linear_multiply(0.7), &format!("Free {}", level::bytes(free as u64)));
+                legend_dot(ui, c_accent(), &format!("Wired {}", level::bytes(wired as u64)));
+                legend_dot(ui, c_violet(), &format!("Active {}", level::bytes(active as u64)));
+                legend_dot(ui, c_warn(), &format!("Compressed {}", level::bytes(comp as u64)));
+                legend_dot(ui, c_cyan().linear_multiply(0.7), &format!("Inactive (cache) {}", level::bytes(inactive as u64)));
+                legend_dot(ui, c_good().linear_multiply(0.7), &format!("Free {}", level::bytes(free as u64)));
             });
             if level == Level::Advanced {
                 dim(ui, format!("File-backed {} · Anonymous {} · Swapins {} · Swapouts {} · page size {} B", level::bytes(vm.file_backed * ps), level::bytes(vm.anonymous * ps), vm.swapins, vm.swapouts, ps));
@@ -160,7 +160,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
             ));
         }
         ui.add_space(8.0);
-        line_chart(ui, &[Series { data: &c.hist.mem, color: VIOLET, name: "Memory used %" }], 100.0, 170.0, st.window, &|v| format!("{:.0}%", v));
+        line_chart(ui, &[Series { data: &c.hist.mem, color: c_violet(), name: "Memory used %" }], 100.0, 170.0, st.window, &|v| format!("{:.0}%", v));
     });
     ui.add_space(10.0);
     card(ui, |ui| {
@@ -201,7 +201,7 @@ fn power(ui: &mut Ui, c: &Ctx) {
         ui,
         level,
         "Power and heat",
-        "Your Mac uses battery whenever it works hard, and gets warm. If it gets too hot, it protects itself by slowing down. A healthy battery holds most of its original charge.",
+        "Your computer uses battery whenever it works hard, and gets warm. If it gets too hot, it protects itself by slowing down. A healthy battery holds most of its original charge.",
         "Battery health is how much charge the battery can still hold compared to when new, plus the number of charge cycles it has been through. Thermal throttling reduces processor speed when the chip is too hot.",
         "Battery data from pmset and system_profiler (cycle count, condition, maximum capacity). Thermal state is the OS speed limit from `pmset -g therm`; 100 = unrestricted.",
     );
@@ -213,7 +213,7 @@ fn power(ui: &mut Ui, c: &Ctx) {
             Some(b) => {
                 let pct = b.percent.unwrap_or(0);
                 ui.horizontal(|ui| {
-                    gauge(ui, pct as f32 / 100.0, if pct < 20 && !b.on_ac { BAD } else { GOOD }, &format!("{}%", pct), if b.on_ac { "plugged in" } else { "on battery" }, 120.0);
+                    gauge(ui, pct as f32 / 100.0, if pct < 20 && !b.on_ac { c_bad() } else { c_good() }, &format!("{}%", pct), if b.on_ac { "plugged in" } else { "on battery" }, 120.0);
                     ui.vertical(|ui| {
                         kv(ui, "Status", &b.state);
                         if !b.remaining.is_empty() {
@@ -246,10 +246,10 @@ fn power(ui: &mut Ui, c: &Ctx) {
                     &format!("Too hot - running at {}% speed to cool off.", l),
                     &format!("Thermal throttling active: CPU limited to {}% of normal speed.", l),
                     &format!("CPU_Speed_Limit = {}", l),
-                )).color(BAD));
+                )).color(c_bad()));
             }
             Some(_) => {
-                ui.label(RichText::new(level.pick("Cool enough - running at full speed.", "No throttling: the CPU may run at full speed.", "CPU_Speed_Limit = 100 (no thermal restriction)")).color(GOOD));
+                ui.label(RichText::new(level.pick("Cool enough - running at full speed.", "No throttling: the CPU may run at full speed.", "CPU_Speed_Limit = 100 (no thermal restriction)")).color(c_good()));
             }
             None => dim(ui, "Thermal state is not available on this system."),
         }
@@ -298,7 +298,7 @@ fn cpu_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     card(ui, |ui| {
         section(ui, Icon::Performance, "Load average (1 min)");
         let mx = (s.cores.len() as f32 * 2.0).max(History::max_of(&c.hist.load1, 1.0));
-        line_chart(ui, &[Series { data: &c.hist.load1, color: VIOLET, name: "load 1 min" }], mx, 130.0, st.window, &|v| format!("{:.1}", v));
+        line_chart(ui, &[Series { data: &c.hist.load1, color: c_violet(), name: "load 1 min" }], mx, 130.0, st.window, &|v| format!("{:.1}", v));
         stats_row(ui, &c.hist.load1, st.window, &|v| format!("{:.2}", v));
         dim(ui, "A value above the logical core count means runnable threads are queuing for a core.");
     });
@@ -309,7 +309,7 @@ fn cpu_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         v.sort_by_key(|p| std::cmp::Reverse(p.cpu_time_s));
         egui::Grid::new("cpu_time_rank").num_columns(6).spacing([S4, 4.0]).show(ui, |ui| {
             for h in ["Process", "PID", "CPU now", "CPU time", "Threads", "Nice"] {
-                ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
             }
             ui.end_row();
             for p in v.iter().take(10) {
@@ -339,7 +339,7 @@ fn memory_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
                     let rows = [row("Wired", vm.wired), row("Active", vm.active), row("Inactive", vm.inactive), row("Speculative", vm.speculative), row("Free", vm.free), row("Compressor", vm.compressed), row("File-backed", vm.file_backed), row("Anonymous", vm.anonymous)];
                     egui::Grid::new("pages").num_columns(2).spacing([S4, 4.0]).show(ui, |ui| {
                         for (k, v) in rows {
-                            ui.label(RichText::new(k).color(DIM));
+                            ui.label(RichText::new(k).color(c_dim()));
                             ui.label(mono(v));
                             ui.end_row();
                         }
@@ -369,7 +369,7 @@ fn memory_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         v.sort_by_key(|p| std::cmp::Reverse(p.mem));
         egui::Grid::new("rss_rank").num_columns(6).spacing([S4, 4.0]).show(ui, |ui| {
             for h in ["Process", "PID", "RSS", "% of RAM", "Virtual", "Virt / RSS"] {
-                ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
             }
             ui.end_row();
             for p in v.iter().take(10) {
@@ -427,12 +427,12 @@ fn energy_card(ui: &mut Ui, c: &Ctx) {
                 ui.label(RichText::new(n).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(match level {
-                        Level::Beginner => RichText::new(if *p > 20.0 { "using a lot" } else if *p > 5.0 { "moderate" } else { "light" }).color(if *p > 20.0 { WARN } else { DIM }),
+                        Level::Beginner => RichText::new(if *p > 20.0 { "using a lot" } else if *p > 5.0 { "moderate" } else { "light" }).color(if *p > 20.0 { c_warn() } else { c_dim() }),
                         _ => mono(format!("{:.1}", p)),
                     });
                 });
             });
-            bar(ui, p / mx, if *p > 20.0 { WARN } else { ACCENT }, 6.0);
+            bar(ui, p / mx, if *p > 20.0 { c_warn() } else { c_accent() }, 6.0);
         }
         let week = c.usage.recent(7);
         if !week.energy.is_empty() {

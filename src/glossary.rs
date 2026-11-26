@@ -32,7 +32,7 @@ pub const TERMS: &[Term] = &[
         i: "RAM holds the data of running programs. macOS keeps recently used data cached and compresses idle memory before using swap. What matters is whether swap grows and the system feels slow.",
         a: "'Used' here is total minus available (free + reclaimable inactive/file-backed), so it overstates pressure relative to Activity Monitor's pressure graph, which is based on compressor and swap activity." },
     Term { keys: &["swap", "swap used", "swap used / total", "swapins", "swapouts"], title: "Swap",
-        b: "When the desk is full, your Mac puts some things in a drawer on the drive. That works but is slower, so heavy swapping makes everything feel sluggish.",
+        b: "When the desk is full, your computer puts some things in a drawer on the drive. That works but is slower, so heavy swapping makes everything feel sluggish.",
         i: "Swap is drive space used as overflow when RAM is full. A little is fine; lots that keeps growing means you need to quit apps or add memory.",
         a: "Dynamic swapfiles under /System/Volumes/VM. Occupancy alone is not pressure: cold pages may be parked early. Watch the swapout rate in vm_stat." },
     Term { keys: &["compressed", "compressed memory", "compressor"], title: "Compressed memory",
@@ -62,7 +62,7 @@ pub const TERMS: &[Term] = &[
     Term { keys: &["nice", "nice / priority", "nice / priority"], title: "Nice value",
         b: "How politely a program shares the processor. Higher 'nice' means it lets others go first.",
         i: "Scheduling niceness from -20 (highest priority) to 20 (lowest). Background jobs usually have a positive value.",
-        a: "BSD nice value mapped into the Mach scheduler's base priority; macOS also applies QoS classes that matter more than nice for apps." },
+        a: "BSD nice value mapped into the computerh scheduler's base priority; macOS also applies QoS classes that matter more than nice for apps." },
     Term { keys: &["cpu time"], title: "CPU time",
         b: "The total time a program has spent actually thinking since it started.",
         i: "Cumulative processor time consumed by a process (user + system).",
@@ -76,7 +76,7 @@ pub const TERMS: &[Term] = &[
         i: "A process that has exited but whose parent has not collected its exit status.",
         a: "Entry remains in the process table until the parent calls wait(2) or exits, after which launchd reaps it." },
     Term { keys: &["kernel", "kernel_task"], title: "Kernel",
-        b: "The core of the operating system. It manages hardware and shares resources between programs. High 'kernel_task' usually means your Mac is cooling down on purpose.",
+        b: "The core of the operating system. It manages hardware and shares resources between programs. High 'kernel_task' usually means your computer is cooling down on purpose.",
         i: "The kernel (XNU) schedules processes, manages memory and drivers. kernel_task CPU often reflects thermal management.",
         a: "XNU = Mach + BSD + IOKit. kernel_task's CPU time includes idle injection used for thermal throttling and driver work." },
     Term { keys: &["launchd", "runatload", "keepalive", "load", "keep"], title: "launchd",
@@ -88,7 +88,7 @@ pub const TERMS: &[Term] = &[
         i: "Self-Monitoring, Analysis and Reporting Technology. macOS only reports a pass/fail summary, not detailed wear numbers.",
         a: "diskutil SMARTStatus is a threshold-based summary. NVMe wear (percentage used), spare capacity and media errors need smartctl (smartmontools)." },
     Term { keys: &["apfs", "file system", "fs", "kind"], title: "APFS (file system)",
-        b: "The way your Mac organises files on its drive. APFS is Apple's modern system and shares free space between all its volumes.",
+        b: "The way your computer organises files on its drive. APFS is Apple's modern system and shares free space between all its volumes.",
         i: "Apple File System: snapshots, clones and space sharing across volumes in one container.",
         a: "Volumes in an APFS container draw from a common pool. Local snapshots and purgeable caches are reclaimed on demand and not counted as free space." },
     Term { keys: &["tcp", "udp", "proto", "protocol"], title: "TCP and UDP",
@@ -100,7 +100,7 @@ pub const TERMS: &[Term] = &[
         i: "A listening socket accepts incoming connections. Ones bound to all interfaces are reachable from your local network.",
         a: "Bind address * or 0.0.0.0 exposes the service on every interface; 127.0.0.1 is local only. The application firewall can filter inbound connections per app." },
     Term { keys: &["established"], title: "Established connection",
-        b: "An open, active conversation between a program on your Mac and another computer.",
+        b: "An open, active conversation between a program on your computer and another computer.",
         i: "A TCP connection that completed its handshake and is currently open.",
         a: "State ESTABLISHED: three-way handshake complete, both directions open." },
     Term { keys: &["port", "service"], title: "Port",
@@ -112,11 +112,11 @@ pub const TERMS: &[Term] = &[
         i: "A hardware address used on the local network. macOS may randomise it per Wi-Fi network for privacy.",
         a: "48-bit link-layer address. Private Wi-Fi addresses set the locally administered bit." },
     Term { keys: &["rx", "tx", "rx/s", "tx/s", "receive (rx)", "transmit (tx)", "download", "upload", "down", "up", "rx total", "tx total", "bit/s", "mbit/s"], title: "Download, upload and units",
-        b: "Download is data coming to your Mac; upload is data going out. Internet speeds are quoted in bits (Mbit/s); file sizes in bytes. 8 bits = 1 byte.",
+        b: "Download is data coming to your computer; upload is data going out. Internet speeds are quoted in bits (Mbit/s); file sizes in bytes. 8 bits = 1 byte.",
         i: "RX is received and TX is transmitted. To convert Mbit/s to MB/s, divide by 8.",
         a: "Rates are deltas of interface byte counters (getifaddrs) per second, so they include headers and retransmits." },
     Term { keys: &["throttling", "cpu speed limit", "thermal", "thermal state", "heat"], title: "Thermal throttling",
-        b: "When the Mac gets too hot it slows itself down to cool off. It protects the hardware and makes everything feel slower until it cools.",
+        b: "When the computer gets too hot it slows itself down to cool off. It protects the hardware and makes everything feel slower until it cools.",
         i: "The system caps CPU speed when temperature or power limits are reached. 100% means no restriction.",
         a: "pmset -g therm CPU_Speed_Limit; kernel_task injects idle time proportional to the limit. Per-sensor temperatures need powermetrics (root)." },
     Term { keys: &["cycle count", "charge cycles", "cycles"], title: "Battery cycle count",
@@ -128,7 +128,7 @@ pub const TERMS: &[Term] = &[
         i: "Maximum capacity relative to design capacity. Below 80% Apple considers the battery worn.",
         a: "AppleRawMaxCapacity / DesignCapacity as reported by system_profiler SPPowerDataType." },
     Term { keys: &["uptime", "switched on", "boot time"], title: "Uptime",
-        b: "How long your Mac has been on since the last restart. A restart now and then clears small glitches.",
+        b: "How long your computer has been on since the last restart. A restart now and then clears small glitches.",
         i: "Time since boot. Long uptimes accumulate pending updates and slow memory leaks.",
         a: "kern.boottime; sleep time counts as uptime on macOS." },
     Term { keys: &["health score", "score"], title: "Health score",
@@ -138,17 +138,17 @@ pub const TERMS: &[Term] = &[
     Term { keys: &["energy impact", "energy", "battery use", "power"], title: "Energy impact",
         b: "A score for how much battery an app is using. Higher means it drains the battery faster.",
         i: "A relative figure combining CPU, GPU, wakeups and I/O that macOS shows as 'Energy Impact'. It is a score, not milliwatts.",
-        a: "Derived from top's POWER column (coalition energy estimate). TaskLens integrates it over time to rank apps by share of consumption." },
+        a: "Derived from top's POWER column (coalition energy estimate). Nemo Monitor integrates it over time to rank apps by share of consumption." },
     Term { keys: &["duplicate", "duplicates", "duplicate files"], title: "Duplicate files",
         b: "Exact copies of the same file stored in more than one place. Keeping one and moving the others to the Trash frees space without losing anything.",
-        i: "Files with identical size and content. TaskLens groups by size, then compares fingerprints of the contents.",
+        i: "Files with identical size and content. Nemo Monitor groups by size, then compares fingerprints of the contents.",
         a: "Candidates are grouped by size, then partial hash (head/tail 64 KiB), then full-content 128-bit hash. Hard links share data and are not real duplicates." },
     Term { keys: &["cache", "caches"], title: "Cache",
         b: "Temporary files apps keep to work faster. They can be removed safely; apps rebuild them as needed (the first start afterwards may be slower).",
         i: "Cached data that can be regenerated. Clearing caches frees space at the cost of a slower next launch.",
         a: "~/Library/Caches/<bundle id> is by convention safe to purge while the app is closed." },
     Term { keys: &["trash", "move to trash"], title: "Move to Trash",
-        b: "TaskLens never deletes anything permanently. Items go to the Trash where you can still get them back until you empty it.",
+        b: "Nemo Monitor never deletes anything permanently. Items go to the Trash where you can still get them back until you empty it.",
         i: "Items are moved to ~/.Trash. Use Finder's Put Back or drag them out to restore.",
         a: "Implemented as rename(2) into ~/.Trash with collision-safe names; cross-volume moves fail instead of copying." },
     Term { keys: &["jetsam", "memory kill"], title: "Jetsam (memory kill)",
@@ -193,13 +193,13 @@ pub fn window(ctx: &egui::Context, level: Level) {
             ui.add(egui::Label::new(RichText::new(level.pick(t.b, t.i, t.a)).size(14.5)).wrap());
             if level != Level::Beginner {
                 ui.add_space(8.0);
-                ui.label(RichText::new("In plain words").size(11.0).color(DIM).strong());
-                ui.add(egui::Label::new(RichText::new(t.b).color(DIM)).wrap());
+                ui.label(RichText::new("In plain words").size(11.0).color(c_dim()).strong());
+                ui.add(egui::Label::new(RichText::new(t.b).color(c_dim())).wrap());
             }
             if level != Level::Advanced {
                 ui.add_space(8.0);
-                ui.label(RichText::new("Going deeper").size(11.0).color(DIM).strong());
-                ui.add(egui::Label::new(RichText::new(if level == Level::Beginner { t.i } else { t.a }).color(DIM)).wrap());
+                ui.label(RichText::new("Going deeper").size(11.0).color(c_dim()).strong());
+                ui.add(egui::Label::new(RichText::new(if level == Level::Beginner { t.i } else { t.a }).color(c_dim())).wrap());
             }
         });
     if !open {

@@ -53,7 +53,7 @@ fn episodes(v: &[&Sample]) -> Vec<Episode> {
         if let Some((start, end, pc, pm, cpu_apps, mem_apps, hot, memslow)) = cur.take() {
             let top_of = |m: &HashMap<String, u32>| m.iter().max_by_key(|(_, c)| **c).map(|(k, _)| k.clone()).unwrap_or_default();
             let (cause, culprit) = if hot {
-                ("the Mac was overheating and slowed itself down".to_string(), top_of(&cpu_apps))
+                ("the computer was overheating and slowed itself down".to_string(), top_of(&cpu_apps))
             } else if memslow {
                 let c = top_of(&mem_apps);
                 (format!("memory was nearly full ({} held the most)", c), c)
@@ -109,9 +109,9 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
         ui,
         level,
         "How History works",
-        "TaskLens writes down how busy your Mac was, once a minute, so you can look back. If your Mac froze last night, you can see what was going on - and if it restarted by itself, see why.",
+        "Nemo Monitor writes down how busy your computer was, once a minute, so you can look back. If your computer froze last night, you can see what was going on - and if it restarted by itself, see why.",
         "One sample per minute (CPU, memory, swap, disk, network, battery, thermal limit and the busiest apps) is stored on this computer for two weeks, plus per-app battery and network totals. Crash and panic reports come from macOS's own diagnostic logs.",
-        "samples.csv (1/min, 14 d) and usage.json (per-day per-app network bytes and integrated energy score) live in ~/Library/Application Support/TaskLens. Reports are parsed from ~/Library/Logs/DiagnosticReports and /Library/Logs/DiagnosticReports (.ips, .diag); shutdown cause from the unified log's 'Previous shutdown cause'.",
+        "samples.csv (1/min, 14 d) and usage.json (per-day per-app network bytes and integrated energy score) live in ~/Library/Application Support/Nemo Monitor. Reports are parsed from ~/Library/Logs/DiagnosticReports and /Library/Logs/DiagnosticReports (.ips, .diag); shutdown cause from the unified log's 'Previous shutdown cause'.",
     );
     ui.add_space(S2);
 
@@ -123,7 +123,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     let v: Vec<&Sample> = c.samples.iter().filter(|s| s.ts >= cutoff).collect();
     ui.horizontal(|ui| {
         dim(ui, "Show:");
-        if let Some(i) = chips(ui, &["Last hour", "Last 24 hours", "Last 7 days"], st.range, INFO) {
+        if let Some(i) = chips(ui, &["Last hour", "Last 24 hours", "Last 7 days"], st.range, c_info()) {
             st.range = i;
         }
     });
@@ -131,7 +131,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     if v.len() < 3 {
         card(ui, |ui| {
             section(ui, Icon::History, "Not enough history yet");
-            dim(ui, "TaskLens records one sample per minute while it is open (or all the time if background recording is on). Come back in a few minutes.");
+            dim(ui, "Nemo Monitor records one sample per minute while it is open (or all the time if background recording is on). Come back in a few minutes.");
         });
     } else {
         charts(ui, c, &v, level, st.range);
@@ -155,20 +155,20 @@ fn recording_card(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     let bg = history::collector_running();
     let installed = history::collector_installed();
     card(ui, |ui| {
-        section(ui, Icon::History, level.pick("Is TaskLens remembering?", "Recording", "Recorder"));
+        section(ui, Icon::History, level.pick("Is Nemo Monitor remembering?", "Recording", "Recorder"));
         let span = match (c.samples.first(), c.samples.last()) {
             (Some(a), Some(b)) if b.ts > a.ts + 60 => format!("{} of history", level::duration(b.ts - a.ts)),
             _ => "less than a minute of history".into(),
         };
         ui.horizontal_wrapped(|ui| {
-            status_chip(ui, if bg || installed { crate::diagnostics::Sev::Good } else { crate::diagnostics::Sev::Note }, if bg { "Recording in the background" } else if installed { "Background recording is on" } else { "Recording while TaskLens is open" });
+            status_chip(ui, if bg || installed { crate::diagnostics::Sev::Good } else { crate::diagnostics::Sev::Note }, if bg { "Recording in the background" } else if installed { "Background recording is on" } else { "Recording while Nemo Monitor is open" });
             dim(ui, if c.samples.is_empty() { "No samples recorded yet".to_string() } else { format!("{} samples · {}", c.samples.len(), span) });
         });
         ui.add(egui::Label::new(RichText::new(level.pick(
-            "While TaskLens is closed nothing is recorded. Turn on background recording so you can look back at nights and weekends too.",
-            "Without the background recorder, history only covers the times TaskLens was open.",
-            "Optional LaunchAgent local.tasklens.collector runs `TaskLens --collect` (RunAtLoad, KeepAlive, Nice 10, low-priority I/O) and appends one row per minute.",
-        )).color(DIM)).wrap());
+            "While Nemo Monitor is closed nothing is recorded. Turn on background recording so you can look back at nights and weekends too.",
+            "Without the background recorder, history only covers the times Nemo Monitor was open.",
+            "Optional LaunchAgent local.tasklens.collector runs `Nemo Monitor --collect` (RunAtLoad, KeepAlive, Nice 10, low-priority I/O) and appends one row per minute.",
+        )).color(c_dim())).wrap());
         ui.add_space(S1);
         ui.horizontal(|ui| {
             if cfg!(target_os = "macos") {
@@ -185,7 +185,7 @@ fn recording_card(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
             }
             if let Some((m, t, ok)) = &st.msg {
                 if t.elapsed().as_secs() < 10 {
-                    ui.label(RichText::new(m).color(if *ok { GOOD } else { BAD }));
+                    ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
                 }
             }
         });
@@ -199,9 +199,9 @@ fn confirm_window(ctx: &egui::Context, st: &mut HistoryState) {
     let mut decision = 0;
     egui::Window::new(RichText::new("Record in the background?").strong()).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.set_width(440.0);
-        ui.add(egui::Label::new("This adds a small helper that starts when you log in and records how busy your Mac is once a minute. It uses almost no CPU and stores everything locally.").wrap());
+        ui.add(egui::Label::new("This adds a small helper that starts when you log in and records how busy your computer is once a minute. It uses almost no CPU and stores everything locally.").wrap());
         ui.add_space(S1);
-        ui.add(egui::Label::new(RichText::new("It is installed as ~/Library/LaunchAgents/local.tasklens.collector.plist. You can turn it off here at any time.").color(DIM)).wrap());
+        ui.add(egui::Label::new(RichText::new("It is installed as ~/Library/LaunchAgents/local.tasklens.collector.plist. You can turn it off here at any time.").color(c_dim())).wrap());
         ui.add_space(S2);
         ui.horizontal(|ui| {
             if btn(ui, "Cancel").clicked() {
@@ -237,22 +237,22 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
     let _ = (c, range);
     if level == Level::Beginner {
         card(ui, |ui| {
-            section(ui, Icon::Performance, "How busy was your Mac?");
-            line_chart_t(ui, &[Series { data: &cpu, color: ACCENT, name: "Processor" }, Series { data: &mem, color: VIOLET, name: "Memory" }], 100.0, 170.0, n, &|x| format!("{:.0}%", x), 60.0);
+            section(ui, Icon::Performance, "How busy was your computer?");
+            line_chart_t(ui, &[Series { data: &cpu, color: c_accent(), name: "Processor" }, Series { data: &mem, color: c_violet(), name: "Memory" }], 100.0, 170.0, n, &|x| format!("{:.0}%", x), 60.0);
         });
         return;
     }
     ui.columns(2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Cpu, "CPU");
-            line_chart_t(ui, &[Series { data: &cpu, color: ACCENT, name: "CPU %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
+            line_chart_t(ui, &[Series { data: &cpu, color: c_accent(), name: "CPU %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
             if level == Level::Advanced {
                 stats_row(ui, &cpu, n, &|x| format!("{:.0}%", x));
             }
         });
         card(&mut cols[1], |ui| {
             section(ui, Icon::Memory, "Memory");
-            line_chart_t(ui, &[Series { data: &mem, color: VIOLET, name: "RAM %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
+            line_chart_t(ui, &[Series { data: &mem, color: c_violet(), name: "RAM %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
             if level == Level::Advanced {
                 stats_row(ui, &mem, n, &|x| format!("{:.0}%", x));
             }
@@ -264,11 +264,11 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
         let nmax = rx.iter().chain(tx.iter()).cloned().fold(5e4, f32::max) * 1.1;
         card(&mut cols[0], |ui| {
             section(ui, Icon::Storage, "Disk");
-            line_chart_t(ui, &[Series { data: &dr, color: INFO, name: "read" }, Series { data: &dw, color: GOOD, name: "write" }], dmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
+            line_chart_t(ui, &[Series { data: &dr, color: c_info(), name: "read" }, Series { data: &dw, color: c_good(), name: "write" }], dmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
         });
         card(&mut cols[1], |ui| {
             section(ui, Icon::Network, "Network");
-            line_chart_t(ui, &[Series { data: &rx, color: INFO, name: "down" }, Series { data: &tx, color: GOOD, name: "up" }], nmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
+            line_chart_t(ui, &[Series { data: &rx, color: c_info(), name: "down" }, Series { data: &tx, color: c_good(), name: "up" }], nmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
         });
     });
 }
@@ -288,13 +288,13 @@ fn slow_moments(ui: &mut Ui, level: Level, st: &HistoryState) {
             ui.horizontal_wrapped(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Warn, 16.0);
                 ui.label(RichText::new(&e.start_str).strong());
-                ui.label(RichText::new(format!("for about {} min", mins)).color(DIM));
+                ui.label(RichText::new(format!("for about {} min", mins)).color(c_dim()));
             });
             ui.add(egui::Label::new(RichText::new(match level {
-                Level::Beginner => format!("Your Mac was slow because {}.", e.cause),
+                Level::Beginner => format!("Your computer was slow because {}.", e.cause),
                 Level::Intermediate => format!("Cause: {}. Peak CPU {:.0}%, peak RAM {:.0}%.", e.cause, e.peak_cpu, e.peak_mem),
                 Level::Advanced => format!("{}; peak CPU {:.1}%, peak RAM {:.1}%, top app {}; {} samples.", e.cause, e.peak_cpu, e.peak_mem, if e.culprit.is_empty() { "-" } else { &e.culprit }, mins),
-            }).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+            }).color(c_text())).wrap());
             ui.add_space(S1);
         }
     });
@@ -335,7 +335,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(*n).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(match level { Level::Beginner => format!("{} min", m), _ => format!("{} min · avg {:.0}%", m, sum / *m as f32) }).color(DIM));
+                        ui.label(RichText::new(match level { Level::Beginner => format!("{} min", m), _ => format!("{} min · avg {:.0}%", m, sum / *m as f32) }).color(c_dim()));
                     });
                 });
             }
@@ -345,7 +345,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(*n).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(match level { Level::Beginner => format!("{} min", m), _ => format!("{} min · avg {}", m, level::bytes((sum / *m as f32 * 1_048_576.0) as u64)) }).color(DIM));
+                        ui.label(RichText::new(match level { Level::Beginner => format!("{} min", m), _ => format!("{} min · avg {}", m, level::bytes((sum / *m as f32 * 1_048_576.0) as u64)) }).color(c_dim()));
                     });
                 });
             }
@@ -353,7 +353,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
         card(&mut cols[1], |ui| {
             section(ui, Icon::Battery, level.pick("Battery and internet by app (recent days)", "Energy and network by app", "Per-app energy share and bytes (recorded days)"));
             if en.is_empty() && net.is_empty() {
-                dim(ui, "Not enough per-app data recorded yet. It builds up while TaskLens is running.");
+                dim(ui, "Not enough per-app data recorded yet. It builds up while Nemo Monitor is running.");
             }
             if !en.is_empty() {
                 small_caps(ui, level.pick("Used the battery most", "Energy impact share", "Energy (share of integrated score)"));
@@ -363,7 +363,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
                         ui.label(RichText::new(n.as_str()).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(mono(format!("{:.0}%", pct))));
                     });
-                    bar(ui, pct as f32 / 100.0, WARN, 6.0);
+                    bar(ui, pct as f32 / 100.0, c_warn(), 6.0);
                 }
             }
             if !net.is_empty() {
@@ -376,7 +376,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
                             ui.label(mono(if level == Level::Advanced { format!("{} / {}", level::bytes(*r), level::bytes(*t)) } else { level::bytes(r + t) }));
                         });
                     });
-                    bar(ui, (r + t) as f32 / max_net as f32, INFO, 6.0);
+                    bar(ui, (r + t) as f32 / max_net as f32, c_info(), 6.0);
                 }
             }
         });
@@ -385,10 +385,10 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
 
 fn kind_color(k: CrashKind) -> Color32 {
     match k {
-        CrashKind::KernelPanic => BAD,
-        CrashKind::Jetsam | CrashKind::AppCrash => WARN,
-        CrashKind::CpuResource | CrashKind::DiskWrites | CrashKind::Hang => INFO,
-        _ => DIM,
+        CrashKind::KernelPanic => c_bad(),
+        CrashKind::Jetsam | CrashKind::AppCrash => c_warn(),
+        CrashKind::CpuResource | CrashKind::DiskWrites | CrashKind::Hang => c_info(),
+        _ => c_dim(),
     }
 }
 
@@ -403,11 +403,11 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
                 small_caps(ui, level.pick("Last restart", "Previous shutdown", "Previous shutdown cause"));
                 if let Some(code) = sd.code {
                     if level == Level::Advanced {
-                        ui.label(mono(format!("code {}", code)).color(FAINT));
+                        ui.label(mono(format!("code {}", code)).color(c_faint()));
                     }
                 }
             });
-            ui.add(egui::Label::new(RichText::new(&sd.plain).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+            ui.add(egui::Label::new(RichText::new(&sd.plain).color(c_text())).wrap());
             ui.add_space(S2);
         }
         let all = &c.slow.crashes;
@@ -419,7 +419,7 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
             return;
         }
         let labels = ["All", "App crashes", "Memory kills", "System crashes", "Other"];
-        if let Some(i) = chips(ui, &labels, st.filter, WARN) {
+        if let Some(i) = chips(ui, &labels, st.filter, c_warn()) {
             st.filter = i;
         }
         ui.add_space(S1);
@@ -436,19 +436,19 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
         dim(ui, format!("{} reports in the last 30 days", list.len()));
         egui::ScrollArea::vertical().id_salt("crash_scroll").max_height(520.0).auto_shrink([false, false]).show(ui, |ui| {
             for (i, r) in list.iter().take(40).enumerate() {
-                egui::Frame::new().fill(INSET).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                egui::Frame::new().fill(c_inset()).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         pill(ui, r.kind.label(), kind_color(r.kind));
                         ui.label(RichText::new(&r.headline).strong());
-                        ui.label(RichText::new(&r.when).color(DIM).size(12.5));
+                        ui.label(RichText::new(&r.when).color(c_dim()).size(12.5));
                     });
-                    ui.add(egui::Label::new(RichText::new(&r.plain).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+                    ui.add(egui::Label::new(RichText::new(&r.plain).color(c_text())).wrap());
                     if level != Level::Beginner && !r.details.is_empty() {
-                        egui::CollapsingHeader::new(RichText::new("Technical details").color(DIM)).id_salt(("crash", i)).show(ui, |ui| {
+                        egui::CollapsingHeader::new(RichText::new("Technical details").color(c_dim())).id_salt(("crash", i)).show(ui, |ui| {
                             kv_grid(ui, &format!("crash_kv_{}", i), &r.details.iter().map(|(k, v)| (k.as_str(), v.clone())).collect::<Vec<_>>());
                             if level == Level::Advanced {
-                                ui.label(mono(&r.path).color(FAINT));
+                                ui.label(mono(&r.path).color(c_faint()));
                                 if small_btn(ui, "Reveal report file").clicked() {
                                     crate::cleanup::reveal(std::path::Path::new(&r.path));
                                 }

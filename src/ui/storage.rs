@@ -22,7 +22,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         ui,
         level,
         "Your drives",
-        "This is where all your files live. Two things matter: is there enough free space, and is the drive healthy? A nearly full drive makes the Mac slow. 'Reading' and 'writing' show how busy the drive is right now.",
+        "This is where all your files live. Two things matter: is there enough free space, and is the drive healthy? A nearly full drive makes the computer slow. 'Reading' and 'writing' show how busy the drive is right now.",
         "Each volume shows used and free space. Health comes from S.M.A.R.T., a self-test built into the drive. Read/write rates are the bytes per second apps are moving to and from the drive.",
         "Volumes from statfs via sysinfo (APFS volumes share one container, so free space is shared). Health = diskutil SMARTStatus. I/O is the sum of per-process proc_pid_rusage disk counters, so it reflects app activity, not raw device throughput. Wear and temperature need smartmontools.",
     );
@@ -34,7 +34,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         if let Some(d) = c.slow.drives.first() {
             let ok = d.smart.eq_ignore_ascii_case("verified");
             let unknown = d.smart.is_empty() || d.smart.to_lowercase().contains("not supported");
-            let (word, col) = if ok { ("Healthy", GOOD) } else if unknown { ("Not reported", WARN) } else { ("Problem reported", BAD) };
+            let (word, col) = if ok { ("Healthy", c_good()) } else if unknown { ("Not reported", c_warn()) } else { ("Problem reported", c_bad()) };
             ui.horizontal(|ui| {
                 ui.label(RichText::new(word).size(24.0).strong().color(col));
                 if !d.media_name.is_empty() {
@@ -76,10 +76,10 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(if d.name.is_empty() { d.mount.clone() } else { d.name.clone() }).size(17.0).strong());
                 if level != Level::Beginner {
-                    pill(ui, &d.fs, CYAN);
-                    pill(ui, &d.kind, VIOLET);
+                    pill(ui, &d.fs, c_cyan());
+                    pill(ui, &d.kind, c_violet());
                     if d.removable {
-                        pill(ui, "Removable", WARN);
+                        pill(ui, "Removable", c_warn());
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -105,17 +105,17 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
     card(ui, |ui| {
         title(ui, level.pick("How busy is the drive?", "Read / write activity", "Disk I/O (sum of process counters)"));
         ui.horizontal(|ui| {
-            stat(ui, level.pick("Opening files", "Reading", "Read"), &level::rate(s.disk_read_bps), CYAN);
+            stat(ui, level.pick("Opening files", "Reading", "Read"), &level::rate(s.disk_read_bps), c_cyan());
             ui.add_space(30.0);
-            stat(ui, level.pick("Saving files", "Writing", "Write"), &level::rate(s.disk_write_bps), GOOD);
+            stat(ui, level.pick("Saving files", "Writing", "Write"), &level::rate(s.disk_write_bps), c_good());
             if level != Level::Beginner {
                 ui.add_space(30.0);
-                stat(ui, "Total since TaskLens started", &format!("R {} / W {}", level::bytes(s.disk_read_since_start), level::bytes(s.disk_write_since_start)), TEXT);
+                stat(ui, "Total since Nemo Monitor started", &format!("R {} / W {}", level::bytes(s.disk_read_since_start), level::bytes(s.disk_write_since_start)), c_text());
             }
         });
         ui.add_space(6.0);
         let max = History::max_of(&c.hist.disk_r, 1_000_000.0).max(History::max_of(&c.hist.disk_w, 1_000_000.0));
-        line_chart(ui, &[Series { data: &c.hist.disk_r, color: CYAN, name: "Read" }, Series { data: &c.hist.disk_w, color: GOOD, name: "Write" }], max * 1.1, 160.0, st.window, &|v| level::rate(v as u64));
+        line_chart(ui, &[Series { data: &c.hist.disk_r, color: c_cyan(), name: "Read" }, Series { data: &c.hist.disk_w, color: c_good(), name: "Write" }], max * 1.1, 160.0, st.window, &|v| level::rate(v as u64));
         ui.add_space(6.0);
         small_caps(ui, level.pick("Busiest apps right now", "Top disk users", "Top processes by I/O"));
         let mut v: Vec<_> = s.procs.iter().filter(|p| p.read_bps + p.write_bps > 0).collect();
@@ -148,7 +148,7 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &StorageState) {
         section(ui, Icon::Storage, "Volumes");
         egui::Grid::new("vol_table").num_columns(9).spacing([S4, 5.0]).show(ui, |ui| {
             for h in ["Volume", "Mount", "FS", "Kind", "Total", "Used", "Free", "Used %", "Removable"] {
-                ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
             }
             ui.end_row();
             for d in &s.disks {
@@ -187,7 +187,7 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &StorageState) {
             v.sort_by_key(|p| std::cmp::Reverse(p.read_bps + p.write_bps));
             egui::Grid::new("io_now").num_columns(4).spacing([S4, 4.0]).show(ui, |ui| {
                 for h in ["Process", "PID", "Read/s", "Write/s"] {
-                    ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                    ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
                 }
                 ui.end_row();
                 for p in v.iter().take(10) {
@@ -208,7 +208,7 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &StorageState) {
             v.sort_by_key(|p| std::cmp::Reverse(p.total_written));
             egui::Grid::new("io_life").num_columns(4).spacing([S4, 4.0]).show(ui, |ui| {
                 for h in ["Process", "PID", "Written", "Read"] {
-                    ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+                    ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
                 }
                 ui.end_row();
                 for p in v.iter().take(10) {

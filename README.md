@@ -1,3 +1,23 @@
+# Nemo Monitor
+
+**A system monitor that explains itself, in the look of the Nemo desktop.** A fork of [TaskLens](https://github.com/ahmedido8090-art/TaskLens) (an Operating Systems course project by Ahmed and friends), reworked for Linux and for Nemo: it reads the palette, the light or dark choice and the corner style from your Nemo style files, uses Noto Sans and the Tiny5 pixel face, and takes its data from `/proc`, `/sys`, `ss`, `lsblk`, `systemctl`, `coredumpctl` and the journal instead of the macOS tools.
+
+What changed from upstream:
+- the palette, corners and fonts follow `~/.config/nemo/style.json` (no hard-coded colours)
+- Linux readings: memory (`/proc/meminfo`, `/proc/vmstat`), speed cap (cpufreq), battery wear, drive (`lsblk`, SMART when allowed), connections (`ss`), startup (autostart entries and systemd services), crashes (`coredumpctl`, kernel out-of-memory kills), last shutdown (journal)
+- Cleanup follows the freedesktop Trash (with `.trashinfo`, so files can be put back) and never offers keys or settings folders
+- background recording is a systemd user service
+- the wording says "computer", not "Mac"
+- macOS code paths are kept as upstream wrote them but are not tested here
+
+Credit and licence: the upstream repository carries no licence file, so the original code stays the property of its authors; this fork is published with their knowledge. The bundled fonts are Noto Sans (SIL OFL, see `assets/OFL-notosans.txt`) and Tiny5 (SIL OFL).
+
+Build: `cargo build --release`, run `target/release/nemo-monitor`. Tests: `cargo test`.
+
+---
+
+Original README of TaskLens follows.
+
 # TaskLens
 
 **A task manager that explains itself.** TaskLens is a native desktop system monitor written in Rust (egui). It shows processes, CPU, memory, storage, network, startup services and crash history, and explains every number at three levels:

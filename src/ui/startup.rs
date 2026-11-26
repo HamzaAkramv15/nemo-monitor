@@ -41,7 +41,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         ui,
         level,
         "Startup & services",
-        "Some programs start by themselves when you turn on your Mac or log in, and then keep running quietly. They can be useful (like cloud sync) or just slow things down. This list shows them, who made them, and whether they are running now.",
+        "Some programs start by themselves when you turn on your computer or log in, and then keep running quietly. They can be useful (like cloud sync) or just slow things down. This list shows them, who made them, and whether they are running now.",
         "macOS starts background jobs through 'launchd'. Launch agents run for your login; launch daemons run for the whole computer at boot. Items marked 'kept alive' are restarted if they quit. This view is read-only.",
         "Parsed from ~/Library/LaunchAgents, /Library/LaunchAgents and /Library/LaunchDaemons (plist keys Label, Program/ProgramArguments, RunAtLoad, KeepAlive, Disabled) joined with `launchctl list` for PID and last exit status. Login Items in System Settings (BTM) and Apple's own /System/Library jobs are not listed.",
     );
@@ -101,10 +101,10 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         .map(|it| {
             let mut cells = vec![
                 Cell::T(it.label.clone()),
-                Cell::C(knowledge::vendor(&it.label).to_string(), DIM),
+                Cell::C(knowledge::vendor(&it.label).to_string(), c_dim()),
                 match it.running_pid {
-                    Some(p) => Cell::C(if level == Level::Advanced { format!("pid {}", p) } else { "Yes".into() }, GOOD),
-                    None => Cell::C("No".into(), DIM),
+                    Some(p) => Cell::C(if level == Level::Advanced { format!("pid {}", p) } else { "Yes".into() }, c_good()),
+                    None => Cell::C("No".into(), c_dim()),
                 },
             ];
             match level {
@@ -112,7 +112,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
                 Level::Intermediate => cells.push(Cell::T(when(it, level).to_string())),
                 Level::Advanced => {
                     let pr = proc_of(it.running_pid);
-                    cells.push(Cell::C(it.scope.split(' ').next().unwrap_or("").to_string(), DIM));
+                    cells.push(Cell::C(it.scope.split(' ').next().unwrap_or("").to_string(), c_dim()));
                     cells.push(Cell::T(if it.run_at_load { "yes".into() } else { "-".into() }));
                     cells.push(Cell::T(if it.keep_alive { "yes".into() } else { "-".into() }));
                     cells.push(Cell::T(pr.map(|p| format!("{:.1}", p.cpu)).unwrap_or("-".into())));
@@ -175,17 +175,17 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
         let vendor = knowledge::vendor(&it.label);
         ui.label(RichText::new(&it.label).size(18.0).strong());
         ui.horizontal_wrapped(|ui| {
-            pill(ui, vendor, if vendor == "Apple" { VIOLET } else { ACCENT });
-            pill(ui, if it.running_pid.is_some() { "Running" } else { "Not running" }, if it.running_pid.is_some() { GOOD } else { DIM });
+            pill(ui, vendor, if vendor == "Apple" { c_violet() } else { c_accent() });
+            pill(ui, if it.running_pid.is_some() { "Running" } else { "Not running" }, if it.running_pid.is_some() { c_good() } else { c_dim() });
             if it.disabled {
-                pill(ui, "Disabled", WARN);
+                pill(ui, "Disabled", c_warn());
             }
         });
         ui.add_space(6.0);
         explain(
             ui,
             level,
-            &format!("This is a small background program from {}. It {}.", vendor, if it.keep_alive { "is meant to stay running all the time" } else if it.run_at_load { "starts by itself when you log in or start the Mac" } else { "only starts when something asks for it" }),
+            &format!("This is a small background program from {}. It {}.", vendor, if it.keep_alive { "is meant to stay running all the time" } else if it.run_at_load { "starts by itself when you log in or start the computer" } else { "only starts when something asks for it" }),
             &format!("A launchd job ({}). {}. Scope: {}.", vendor, match (it.keep_alive, it.run_at_load) { (true, _) => "It is restarted automatically if it exits", (_, true) => "It runs once at load", _ => "It is started on demand" }, it.scope),
             &format!("launchd plist at {}. RunAtLoad={}, KeepAlive={}, Disabled={}. Last exit status: {}.", it.path, it.run_at_load, it.keep_alive, it.disabled, it.last_exit.map(|e| e.to_string()).unwrap_or("n/a".into())),
         );
@@ -194,11 +194,11 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
         small_caps(ui, "Details");
         kv(ui, "Runs for", &it.scope);
         if !it.program.is_empty() {
-            ui.label(RichText::new("Program").color(DIM));
+            ui.label(RichText::new("Program").color(c_dim()));
             ui.add(egui::Label::new(RichText::new(&it.program).monospace().size(12.0)).wrap());
         }
         if level != Level::Beginner {
-            ui.label(RichText::new("Defined in").color(DIM));
+            ui.label(RichText::new("Defined in").color(c_dim()));
             ui.add(egui::Label::new(RichText::new(&it.path).monospace().size(12.0)).wrap());
         }
         if level == Level::Advanced {

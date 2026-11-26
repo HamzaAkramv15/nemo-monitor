@@ -122,16 +122,16 @@ fn short_path(p: &str) -> String {
 
 fn kind_color(k: FileKind) -> Color32 {
     match k {
-        FileKind::Video => VIOLET,
-        FileKind::Image => INFO,
-        FileKind::Audio => GOOD,
-        FileKind::Archive => WARN,
-        FileKind::DiskImage => BAD,
-        FileKind::Document => ACCENT,
-        FileKind::Code => FAINT,
-        FileKind::Installer => WARN,
-        FileKind::Package => VIOLET,
-        FileKind::Other => DIM,
+        FileKind::Video => c_violet(),
+        FileKind::Image => c_info(),
+        FileKind::Audio => c_good(),
+        FileKind::Archive => c_warn(),
+        FileKind::DiskImage => c_bad(),
+        FileKind::Document => c_accent(),
+        FileKind::Code => c_faint(),
+        FileKind::Installer => c_warn(),
+        FileKind::Package => c_violet(),
+        FileKind::Other => c_dim(),
     }
 }
 
@@ -148,7 +148,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
         level,
         "How Cleanup works",
         "Cleanup looks through your own files (your home folder) for the biggest items, copies of the same file, and temporary files apps no longer need. It only reads file names and sizes. Nothing is ever deleted: things you choose go to the Trash, where you can still get them back.",
-        "TaskLens walks your home folder (skipping Library, hidden folders and app internals), lists large files and folders, finds exact duplicates by size and content fingerprint, and sizes known caches. Selected items are moved to the Trash with a confirmation; nothing is deleted permanently.",
+        "Nemo Monitor walks your home folder (skipping Library, hidden folders and app internals), lists large files and folders, finds exact duplicates by size and content fingerprint, and sizes known caches. Selected items are moved to the Trash with a confirmation; nothing is deleted permanently.",
         "Scan = iterative directory walk (symlinks not followed, packages treated as single items). Duplicates: group by size, then partial hash (head+tail 64 KiB), then full 128-bit content hash; hard links (same dev/inode) are excluded. Removal = rename(2) into ~/.Trash with collision-safe names, restricted to paths under $HOME and never to standard folders or app bundles.",
     );
     ui.add_space(S2);
@@ -167,10 +167,10 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(level.pick("Find what is taking up space", "Scan your files", "Scan $HOME")).size(18.0).strong());
                     ui.add(egui::Label::new(RichText::new(level.pick(
-                        "TaskLens will look through your files (this can take a minute or two). macOS may ask for permission to open some folders - that is expected.",
+                        "Nemo Monitor will look through your files (this can take a minute or two). macOS may ask for permission to open some folders - that is expected.",
                         "Reads file names, sizes and dates under your home folder. Contents are only read to compare possible duplicates. macOS may prompt for access to Desktop, Documents and Downloads.",
                         "Walks $HOME excluding Library/.Trash/.git and dot-folders (toggle below). File contents are read only for duplicate candidates (head/tail, then full). TCC may prompt per protected folder.",
-                    )).color(DIM)).wrap());
+                    )).color(c_dim())).wrap());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary(ui, level.pick("Scan my files", "Start scan", "Start scan")).clicked() {
@@ -184,8 +184,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
                 ui.add(egui::Spinner::new().size(20.0));
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&s.stage).size(16.0).strong());
-                    ui.label(RichText::new(format!("{} files · {} · {:.0}s", s.files_seen, level::bytes(s.bytes_seen), s.elapsed)).color(DIM));
-                    ui.label(RichText::new(short_path(&s.current)).size(12.0).color(FAINT));
+                    ui.label(RichText::new(format!("{} files · {} · {:.0}s", s.files_seen, level::bytes(s.bytes_seen), s.elapsed)).color(c_dim()));
+                    ui.label(RichText::new(short_path(&s.current)).size(12.0).color(c_faint()));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if btn(ui, "Stop").clicked() {
@@ -202,14 +202,14 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
             };
             let mut again = false;
             ui.horizontal(|ui| {
-                stat(ui, level.pick("Files looked at", "Files scanned", "Files scanned"), &files_seen.to_string(), TEXT);
+                stat(ui, level.pick("Files looked at", "Files scanned", "Files scanned"), &files_seen.to_string(), c_text());
                 ui.add_space(S5);
-                stat(ui, level.pick("Total size", "Total size", "Total bytes"), &level::bytes(bytes_seen), TEXT);
+                stat(ui, level.pick("Total size", "Total size", "Total bytes"), &level::bytes(bytes_seen), c_text());
                 ui.add_space(S5);
-                stat(ui, level.pick("You could free up", "Reclaimable", "Reclaimable (safe caches + duplicates)"), &level::bytes(reclaim), GOOD);
+                stat(ui, level.pick("You could free up", "Reclaimable", "Reclaimable (safe caches + duplicates)"), &level::bytes(reclaim), c_good());
                 if level == Level::Advanced {
                     ui.add_space(S5);
-                    stat(ui, "Scan time", &format!("{:.1}s{}", elapsed, if skipped > 0 { format!(" · {} folders unreadable", skipped) } else { String::new() }), TEXT);
+                    stat(ui, "Scan time", &format!("{:.1}s{}", elapsed, if skipped > 0 { format!(" · {} folders unreadable", skipped) } else { String::new() }), c_text());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if btn(ui, "Scan again").clicked() {
@@ -225,9 +225,9 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
             ui.add_space(S2);
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("List files over").color(DIM));
+                ui.label(RichText::new("List files over").color(c_dim()));
                 ui.add(egui::DragValue::new(&mut st.min_mb).range(1.0..=5000.0).speed(5.0).suffix(" MB"));
-                ui.label(RichText::new("Duplicates over").color(DIM));
+                ui.label(RichText::new("Duplicates over").color(c_dim()));
                 ui.add(egui::DragValue::new(&mut st.dup_mb).range(0.1..=5000.0).speed(1.0).suffix(" MB"));
                 ui.checkbox(&mut st.hidden, "Include hidden folders");
                 dim(ui, "(applies to the next scan)");
@@ -237,7 +237,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
     if let Some((m, t, ok)) = &st.msg {
         if t.elapsed().as_secs() < 8 {
             ui.add_space(S1);
-            ui.label(RichText::new(m).color(if *ok { GOOD } else { BAD }));
+            ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
         }
     }
     if !done {
@@ -249,7 +249,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
     // ---------------- views
     let labels: Vec<&str> = if level == Level::Beginner { vec!["Space savers", "Biggest files", "Duplicates"] } else { vec!["Overview", "Largest files", "Folders", "Duplicates", "Caches", "Old files"] };
     st.view = st.view.min(labels.len() - 1);
-    if let Some(i) = chips(ui, &labels, st.view, ACCENT) {
+    if let Some(i) = chips(ui, &labels, st.view, c_accent()) {
         st.view = i;
         st.sel.clear();
         st.dup_limit = 25;
@@ -293,12 +293,12 @@ fn overview(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, act
     ui.columns(2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Cleanup, level.pick("Safe to clear", "Caches and temporary files", "Known caches (safe)"));
-            ui.label(RichText::new(level::bytes(safe_total)).size(30.0).strong().color(GOOD));
+            ui.label(RichText::new(level::bytes(safe_total)).size(30.0).strong().color(c_good()));
             ui.add(egui::Label::new(RichText::new(level.pick(
                 "Temporary files that apps rebuild by themselves. Clearing them frees space without losing anything you made.",
                 "Regenerable caches and logs. The next launch of an app may be a little slower.",
                 "Items classed 'safe': ~/Library/Caches/<id> (>= 20 MB), logs, DerivedData, package-manager caches.",
-            )).color(DIM)).wrap());
+            )).color(c_dim())).wrap());
             ui.add_space(S1);
             for c in safe.iter().take(4) {
                 ui.horizontal(|ui| {
@@ -318,7 +318,7 @@ fn overview(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, act
         });
         card(&mut cols[1], |ui| {
             section(ui, Icon::Storage, level.pick("Duplicate files", "Duplicates", "Exact duplicates"));
-            ui.label(RichText::new(level::bytes(dup_total)).size(30.0).strong().color(if dup_total > 0 { WARN } else { DIM }));
+            ui.label(RichText::new(level::bytes(dup_total)).size(30.0).strong().color(if dup_total > 0 { c_warn() } else { c_dim() }));
             ui.add(egui::Label::new(RichText::new(if s.dups.is_empty() {
                 "No exact duplicates found among the files over the size limit.".to_string()
             } else {
@@ -327,7 +327,7 @@ fn overview(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, act
                     &format!("{} duplicate sets; the extra copies waste this much space.", s.dups.len()),
                     &format!("{} groups with identical size and 128-bit content hash (hard links excluded).", s.dups.len()),
                 ).to_string()
-            }).color(DIM)).wrap());
+            }).color(c_dim())).wrap());
             ui.add_space(S2);
             if !s.dups.is_empty() && btn(ui, "Review duplicates").clicked() {
                 st.view = if level == Level::Beginner { 2 } else { 3 };
@@ -395,7 +395,7 @@ fn files_table(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, 
         if level != Level::Beginner {
             let kinds: Vec<&str> = std::iter::once("All types").chain(FileKind::ALL.iter().map(|k| k.label())).collect();
             let cur = st.kind.map(|k| FileKind::ALL.iter().position(|x| *x == k).unwrap() + 1).unwrap_or(0);
-            if let Some(i) = chips(ui, &kinds, cur, INFO) {
+            if let Some(i) = chips(ui, &kinds, cur, c_info()) {
                 st.kind = if i == 0 { None } else { Some(FileKind::ALL[i - 1]) };
             }
         }
@@ -447,10 +447,10 @@ fn files_table(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, 
             id: i as u64,
             cells: vec![
                 Cell::T(f.name()),
-                Cell::C(if level == Level::Advanced { f.folder() } else { short_path(&f.folder()) }, DIM),
+                Cell::C(if level == Level::Advanced { f.folder() } else { short_path(&f.folder()) }, c_dim()),
                 Cell::C(f.kind.label().to_string(), kind_color(f.kind)),
                 Cell::T(if level == Level::Advanced { format!("{} ({})", level::bytes(f.size), f.size) } else { level::bytes(f.size) }),
-                Cell::C(if level == Level::Advanced { format!("{}  {}", ymd(f.modified), age(f.modified)) } else { age(f.modified) }, DIM),
+                Cell::C(if level == Level::Advanced { format!("{}  {}", ymd(f.modified), age(f.modified)) } else { age(f.modified) }, c_dim()),
             ],
         })
         .collect();
@@ -487,7 +487,7 @@ fn folders_view(ui: &mut Ui, level: Level, s: &ScanState) {
         .map(|(i, (p, sz))| Row {
             check: None,
             id: i as u64,
-            cells: vec![Cell::T(if level == Level::Advanced { p.to_string_lossy().into_owned() } else { short_path(&p.to_string_lossy()) }), Cell::T(level::bytes(*sz)), Cell::Bar(*sz as f32 / total as f32 * 2.0, ACCENT, format!("{:.1}%", *sz as f32 * 100.0 / total as f32))],
+            cells: vec![Cell::T(if level == Level::Advanced { p.to_string_lossy().into_owned() } else { short_path(&p.to_string_lossy()) }), Cell::T(level::bytes(*sz)), Cell::Bar(*sz as f32 / total as f32 * 2.0, c_accent(), format!("{:.1}%", *sz as f32 * 100.0 / total as f32))],
         })
         .collect();
     let out = table::table(ui, &cols, &rows, None, (1, true), 420.0);
@@ -515,7 +515,7 @@ fn caches_view(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, 
         .map(|(i, c)| Row {
             check: if c.action == CacheAction::InfoOnly { None } else { Some(st.sel.contains(&c.path)) },
             id: i as u64,
-            cells: vec![Cell::T(c.label.clone()), Cell::C(if c.safe { "Safe to clear".into() } else if c.action == CacheAction::InfoOnly { "Info".into() } else { "Review first".into() }, if c.safe { GOOD } else { WARN }), Cell::T(level::bytes(c.size)), Cell::C(if level == Level::Advanced { format!("{}  ({})", c.note, c.path.display()) } else { c.note.clone() }, DIM)],
+            cells: vec![Cell::T(c.label.clone()), Cell::C(if c.safe { "Safe to clear".into() } else if c.action == CacheAction::InfoOnly { "Info".into() } else { "Review first".into() }, if c.safe { c_good() } else { c_warn() }), Cell::T(level::bytes(c.size)), Cell::C(if level == Level::Advanced { format!("{}  ({})", c.note, c.path.display()) } else { c.note.clone() }, c_dim())],
         })
         .collect();
     let out = table::table(ui, &cols, &rows, None, (2, true), 380.0);
@@ -566,7 +566,7 @@ fn dups_view(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, ac
             card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(g.files[0].name()).size(15.0).strong());
-                    pill(ui, &format!("{} copies", g.files.len()), WARN);
+                    pill(ui, &format!("{} copies", g.files.len()), c_warn());
                     dim(ui, format!("{} each · {} reclaimable", level::bytes(g.size), level::bytes(g.wasted())));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if small_btn(ui, "Keep newest").clicked() {
@@ -583,17 +583,17 @@ fn dups_view(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, ac
                         if ui.checkbox(&mut on, "").changed() {
                             if on { st.sel.insert(f.path.clone()); } else { st.sel.remove(&f.path); }
                         }
-                        ui.add(egui::Label::new(RichText::new(short_path(&f.folder())).color(DIM)).truncate());
+                        ui.add(egui::Label::new(RichText::new(short_path(&f.folder())).color(c_dim())).truncate());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if small_btn(ui, "Reveal").clicked() {
                                 cleanup::reveal(&f.path);
                             }
-                            ui.label(RichText::new(age(f.modified)).color(DIM).size(12.5));
+                            ui.label(RichText::new(age(f.modified)).color(c_dim()).size(12.5));
                         });
                     });
                 }
                 if level == Level::Advanced {
-                    ui.label(mono(format!("fingerprint {}  ·  group {}", &g.fingerprint[..16.min(g.fingerprint.len())], gi + 1)).color(FAINT));
+                    ui.label(mono(format!("fingerprint {}  ·  group {}", &g.fingerprint[..16.min(g.fingerprint.len())], gi + 1)).color(c_faint()));
                 }
             });
             ui.add_space(S1);
@@ -662,7 +662,7 @@ fn selection_bar(ui: &mut Ui, level: Level, st: &mut CleanupState) {
                 }
                 if level == Level::Advanced && btn(ui, "Export list (CSV)").clicked() {
                     let csv: String = st.sel.iter().map(|p| format!("\"{}\"\n", p.display())).collect();
-                    let path = format!("{}/Downloads/TaskLens-selection.csv", cleanup::home().display());
+                    let path = format!("{}/Downloads/Nemo Monitor-selection.csv", cleanup::home().display());
                     match std::fs::write(&path, csv) {
                         Ok(_) => toast(st, format!("Saved {}", path), true),
                         Err(e) => toast(st, format!("Could not save: {}", e), false),
@@ -687,13 +687,13 @@ fn confirm_dialog(ctx: &egui::Context, st: &mut CleanupState) {
             ui.add(egui::Label::new(format!("Move {} item(s) ({}) to the Trash?", n, level::bytes(bytes))).wrap());
             ui.add_space(S1);
             for l in &preview {
-                ui.label(mono(l.clone()).color(DIM));
+                ui.label(mono(l.clone()).color(c_dim()));
             }
             if n > preview.len() {
                 dim(ui, format!("... and {} more", n - preview.len()));
             }
             ui.add_space(S2);
-            ui.add(egui::Label::new(RichText::new("Nothing is deleted permanently. You can restore these items from the Trash until you empty it.").color(GOOD)).wrap());
+            ui.add(egui::Label::new(RichText::new("Nothing is deleted permanently. You can restore these items from the Trash until you empty it.").color(c_good())).wrap());
             ui.add_space(S2);
             ui.horizontal(|ui| {
                 if btn(ui, "Cancel").clicked() {

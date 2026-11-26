@@ -6,35 +6,111 @@
 
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke};
 
-// Surfaces
-pub const BG: Color32 = Color32::from_rgb(0x0F, 0x17, 0x2A);
-pub const SIDEBAR: Color32 = Color32::from_rgb(0x0B, 0x12, 0x22);
-pub const CARD: Color32 = Color32::from_rgb(0x19, 0x21, 0x34);
-pub const INSET: Color32 = Color32::from_rgb(0x12, 0x1A, 0x2D);
-pub const RAISED: Color32 = Color32::from_rgb(0x23, 0x2D, 0x45);
-pub const BORDER: Color32 = Color32::from_rgb(0x2A, 0x34, 0x4D);
+// Nemo palette: read from the desktop's own style files (~/.config/nemo/style.json), so the monitor follows the palette, the light/dark choice and the
+// corner style the user picked. The names stay the ones the screens already use, as functions.
+use std::sync::RwLock;
 
-// Buttons: clearly separated from the card surface they sit on
-pub const BTN: Color32 = Color32::from_rgb(0x2C, 0x39, 0x58);
-pub const BTN_HOVER: Color32 = Color32::from_rgb(0x38, 0x49, 0x72);
-pub const BTN_BORDER: Color32 = Color32::from_rgb(0x52, 0x66, 0x92);
+#[derive(Clone, Copy)]
+struct Palette {
+    bg: Color32,
+    sidebar: Color32,
+    card: Color32,
+    inset: Color32,
+    raised: Color32,
+    border: Color32,
+    btn: Color32,
+    btn_hover: Color32,
+    btn_border: Color32,
+    text: Color32,
+    dim: Color32,
+    faint: Color32,
+    accent: Color32,
+    good: Color32,
+    warn: Color32,
+    bad: Color32,
+    info: Color32,
+    violet: Color32,
+    on_accent: Color32,
+    light: bool,
+    /// corner radius in points: 0 for square and notched corners, the theme's own for rounded
+    radius: u8,
+}
 
-// Text
-pub const TEXT: Color32 = Color32::from_rgb(0xF1, 0xF5, 0xF9);
-pub const DIM: Color32 = Color32::from_rgb(0xA3, 0xB1, 0xC6); // >= 7:1 on BG
-pub const FAINT: Color32 = Color32::from_rgb(0x84, 0x93, 0xAB); // >= 4.6:1 on CARD
+fn rgb(c: nemo_px::gfx::C) -> Color32 {
+    Color32::from_rgb((c.0 >> 16) as u8, (c.0 >> 8) as u8, c.0 as u8)
+}
 
-// Semantic
-pub const ACCENT: Color32 = Color32::from_rgb(0x60, 0xA5, 0xFA);
-pub const GOOD: Color32 = Color32::from_rgb(0x34, 0xD3, 0x99);
-pub const WARN: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
-pub const BAD: Color32 = Color32::from_rgb(0xF8, 0x71, 0x71);
-pub const INFO: Color32 = Color32::from_rgb(0x38, 0xBD, 0xF8);
-pub const VIOLET: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
+/// Nemo palette → the monitor's roles; surfaces are made opaque, status colours stay distinct from the accent
+fn palette_from(look: &nemo_px::look::Look) -> Palette {
+    let t = &look.theme;
+    let mix = |a: nemo_px::gfx::C, b: nemo_px::gfx::C, k: f32| rgb(a.alpha(1.0).lerp(b.alpha(1.0), k));
+    Palette {
+        bg: rgb(t.bg.alpha(1.0)),
+        sidebar: rgb(t.panel.alpha(1.0)),
+        card: rgb(t.surface.alpha(1.0)),
+        inset: rgb(t.code_bg.alpha(1.0)),
+        raised: rgb(t.surface_hi.alpha(1.0)),
+        border: rgb(t.border.alpha(1.0)),
+        btn: rgb(t.surface_hi.alpha(1.0)),
+        btn_hover: mix(t.surface_hi, t.red, 0.25),
+        btn_border: rgb(t.dim.alpha(1.0)),
+        text: rgb(t.text.alpha(1.0)),
+        dim: rgb(t.text_dim.alpha(1.0)),
+        faint: rgb(t.text_faint.alpha(1.0)),
+        accent: rgb(t.red.alpha(1.0)),
+        good: rgb(t.ok.alpha(1.0)),
+        warn: rgb(t.warn.alpha(1.0)),
+        bad: if t.light { Color32::from_rgb(0xB4, 0x23, 0x18) } else { Color32::from_rgb(0xF8, 0x71, 0x71) },
+        info: if t.light { Color32::from_rgb(0x0B, 0x6B, 0xA8) } else { Color32::from_rgb(0x38, 0xBD, 0xF8) },
+        violet: rgb(t.red.alpha(1.0)),
+        on_accent: rgb(t.on_accent.alpha(1.0)),
+        light: t.light,
+        radius: match nemo_px::style::current().corners {
+            nemo_px::style::Corners::Round => nemo_px::style::current().radius.min(10),
+            _ => 0,
+        },
+    }
+}
 
-// Backwards-compatible aliases used across the UI
-pub const CARD2: Color32 = RAISED;
-pub const CYAN: Color32 = INFO;
+static PAL: RwLock<Option<Palette>> = RwLock::new(None);
+
+fn pal() -> Palette {
+    if let Ok(g) = PAL.read() {
+        if let Some(p) = *g {
+            return p;
+        }
+    }
+    reload();
+    PAL.read().ok().and_then(|g| *g).expect("palette")
+}
+
+/// read the desktop's style files again (also when the palette changed while the monitor was open)
+pub fn reload() {
+    let look = nemo_px::look::Look::load("monitor");
+    if let Ok(mut g) = PAL.write() {
+        *g = Some(palette_from(&look));
+    }
+}
+
+macro_rules! role {
+    ($($name:ident => $field:ident),* $(,)?) => {
+        $( #[inline] pub fn $name() -> Color32 { pal().$field } )*
+    };
+}
+role!(c_bg => bg, c_sidebar => sidebar, c_card => card, c_inset => inset, c_raised => raised, c_border => border, c_btn => btn, c_btn_hover => btn_hover,
+      c_btn_border => btn_border, c_text => text, c_dim => dim, c_faint => faint, c_accent => accent, c_good => good, c_warn => warn, c_bad => bad, c_info => info, c_violet => violet, c_on_accent => on_accent);
+pub fn c_card2() -> Color32 {
+    c_raised()
+}
+pub fn c_cyan() -> Color32 {
+    c_info()
+}
+pub fn light() -> bool {
+    pal().light
+}
+pub fn radius() -> u8 {
+    pal().radius
+}
 
 // Spacing scale (4/8 rhythm)
 pub const S1: f32 = 4.0;
@@ -45,82 +121,78 @@ pub const S5: f32 = 24.0;
 
 pub fn level_color(l: crate::level::Level) -> Color32 {
     match l {
-        crate::level::Level::Beginner => GOOD,
-        crate::level::Level::Intermediate => INFO,
-        crate::level::Level::Advanced => VIOLET,
+        crate::level::Level::Beginner => c_good(),
+        crate::level::Level::Intermediate => c_info(),
+        crate::level::Level::Advanced => c_violet(),
     }
 }
 
 /// Green below `warn`, amber below `bad`, red above.
-pub fn load_color(pct: f32, warn: f32, bad: f32) -> Color32 {
-    if pct >= bad {
-        BAD
-    } else if pct >= warn {
-        WARN
+pub fn load_color(pct: f32, warn_at: f32, bad_at: f32) -> Color32 {
+    if pct >= bad_at {
+        c_bad()
+    } else if pct >= warn_at {
+        c_warn()
     } else {
-        GOOD
+        c_good()
     }
-}
-
-fn load_font(fonts: &mut FontDefinitions, key: &str, paths: &[&str]) -> bool {
-    for p in paths {
-        if let Ok(bytes) = std::fs::read(p) {
-            fonts.font_data.insert(key.into(), std::sync::Arc::new(FontData::from_owned(bytes)));
-            return true;
-        }
-    }
-    false
 }
 
 pub fn apply(ctx: &egui::Context) {
-    ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
-    ctx.set_theme(egui::Theme::Dark);
+    reload();
+    let light = light();
+    ctx.options_mut(|o| o.theme_preference = if light { egui::ThemePreference::Light } else { egui::ThemePreference::Dark });
+    ctx.set_theme(if light { egui::Theme::Light } else { egui::Theme::Dark });
 
+    // Fonts of the Nemo desktop: Noto Sans for reading, Tiny5 (the pixel face) for headings; the system's own faces only as a fallback for scripts we do not ship
     let mut fonts = FontDefinitions::default();
-    // Primary UI face: SF Pro (neo-grotesque, Inter-like). Falls back to egui's bundled font.
-    if load_font(&mut fonts, "ui", &["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc"]) {
-        fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "ui".into());
-    }
-    // Monospace for numbers, paths and raw values.
-    if load_font(&mut fonts, "mono", &["/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Menlo.ttc"]) {
-        fonts.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "mono".into());
-    }
-    // Symbol coverage (arrows, tick marks) as last resort.
-    if load_font(
-        &mut fonts,
-        "symbols",
-        &["/System/Library/Fonts/Supplemental/Arial Unicode.ttf", "/Library/Fonts/Arial Unicode.ttf", "C:\\Windows\\Fonts\\seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
-    ) {
-        fonts.families.get_mut(&FontFamily::Proportional).unwrap().push("symbols".into());
-        fonts.families.get_mut(&FontFamily::Monospace).unwrap().push("symbols".into());
+    let mut add = |key: &str, bytes: &'static [u8]| {
+        fonts.font_data.insert(key.into(), std::sync::Arc::new(FontData::from_static(bytes)));
+    };
+    add("noto", include_bytes!("../assets/NotoSans-Regular.ttf"));
+    add("noto-bold", include_bytes!("../assets/NotoSans-Bold.ttf"));
+    add("tiny5", include_bytes!("../assets/Tiny5.ttf"));
+    fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "noto".into());
+    fonts.families.insert(FontFamily::Name("pixel".into()), vec!["tiny5".into(), "noto".into()]);
+    fonts.families.insert(FontFamily::Name("bold".into()), vec!["noto-bold".into(), "noto".into()]);
+    for (key, file) in [("arabic", "/usr/share/fonts/google-noto-vf/NotoSansArabic[wght].ttf"), ("symbols", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf")] {
+        if let Ok(bytes) = std::fs::read(file) {
+            fonts.font_data.insert(key.into(), std::sync::Arc::new(FontData::from_owned(bytes)));
+            fonts.families.get_mut(&FontFamily::Proportional).unwrap().push(key.into());
+            fonts.families.get_mut(&FontFamily::Monospace).unwrap().push(key.into());
+        }
     }
     ctx.set_fonts(fonts);
 
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = BG;
-    v.window_fill = CARD;
-    v.extreme_bg_color = INSET;
-    v.faint_bg_color = CARD;
-    v.override_text_color = Some(TEXT);
-    v.window_stroke = Stroke::new(1.0_f32, BORDER);
-    v.window_corner_radius = CornerRadius::same(12);
-    v.menu_corner_radius = CornerRadius::same(8);
-    v.selection.bg_fill = ACCENT.linear_multiply(0.30);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    v.hyperlink_color = ACCENT;
+    let mut v = if light { egui::Visuals::light() } else { egui::Visuals::dark() };
+    let r = radius();
+    v.panel_fill = c_bg();
+    v.window_fill = c_card();
+    v.extreme_bg_color = c_inset();
+    v.faint_bg_color = c_card();
+    v.override_text_color = Some(c_text());
+    v.window_stroke = Stroke::new(1.0_f32, c_border());
+    v.window_corner_radius = CornerRadius::same(r);
+    v.menu_corner_radius = CornerRadius::same(r);
+    v.selection.bg_fill = c_accent().linear_multiply(0.30);
+    v.selection.stroke = Stroke::new(1.0_f32, c_accent());
+    v.hyperlink_color = c_accent();
+    // flat pixel look: no soft shadows, hard 1-2 px edges
+    v.window_shadow = egui::epaint::Shadow::NONE;
+    v.popup_shadow = egui::epaint::Shadow::NONE;
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = CornerRadius::same(8);
+        w.corner_radius = CornerRadius::same(r);
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    v.widgets.inactive.bg_fill = BTN;
-    v.widgets.inactive.weak_bg_fill = BTN;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.25_f32, BTN_BORDER);
-    v.widgets.hovered.bg_fill = BTN_HOVER;
-    v.widgets.hovered.weak_bg_fill = BTN_HOVER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-    v.widgets.active.bg_fill = ACCENT.linear_multiply(0.5);
-    v.widgets.active.weak_bg_fill = ACCENT.linear_multiply(0.5);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c_border());
+    v.widgets.inactive.bg_fill = c_btn();
+    v.widgets.inactive.weak_bg_fill = c_btn();
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c_btn_border());
+    v.widgets.hovered.bg_fill = c_btn_hover();
+    v.widgets.hovered.weak_bg_fill = c_btn_hover();
+    v.widgets.hovered.bg_stroke = Stroke::new(2.0_f32, c_accent());
+    v.widgets.active.fg_stroke = Stroke::new(1.5_f32, c_text());
+    v.widgets.active.bg_fill = c_accent().linear_multiply(0.5);
+    v.widgets.active.weak_bg_fill = c_accent().linear_multiply(0.5);
     ctx.set_visuals(v);
 
     ctx.style_mut(|s| {
@@ -129,7 +201,7 @@ pub fn apply(ctx: &egui::Context) {
         s.spacing.interact_size.y = 34.0;
         s.spacing.icon_width = 18.0;
         s.spacing.icon_width_inner = 10.0;
-        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(24.0));
+        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::new(24.0, FontFamily::Name("pixel".into())));
         s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
         s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.5));
         s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));

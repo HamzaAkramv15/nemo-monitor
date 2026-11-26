@@ -195,7 +195,11 @@ fn cache_candidates() -> Vec<(String, PathBuf, String, bool, CacheAction)> {
     v.push(("Cargo downloads".into(), h.join(".cargo/registry/cache"), "Downloaded crates; re-downloaded when needed.".into(), true, CacheAction::ContentsToTrash));
     v.push(("Gradle cache".into(), h.join(".gradle/caches"), "Build cache; rebuilt when needed.".into(), true, CacheAction::ContentsToTrash));
     if cfg!(target_os = "linux") {
+        v.push(("Trash".into(), h.join(".local/share/Trash/files"), "Already in the Trash. Empty it from the file manager to actually free the space.".into(), false, CacheAction::InfoOnly));
         v.push(("User cache".into(), h.join(".cache"), "Application caches.".into(), true, CacheAction::ContentsToTrash));
+        v.push(("Thumbnails".into(), h.join(".cache/thumbnails"), "Small previews of your pictures; made again when needed.".into(), true, CacheAction::ContentsToTrash));
+        v.push(("Steam shader cache".into(), h.join(".local/share/Steam/steamapps/shadercache"), "Compiled shaders of your games; rebuilt on the next launch (the first minutes after may stutter).".into(), true, CacheAction::ContentsToTrash));
+        v.push(("Pip downloads".into(), h.join(".cache/pip"), "Downloaded Python packages; downloaded again when needed.".into(), true, CacheAction::ContentsToTrash));
     }
     if cfg!(target_os = "windows") {
         if let Ok(l) = std::env::var("LOCALAPPDATA") {
@@ -469,7 +473,10 @@ fn find_duplicates(cands: Vec<FileEntry>, st: &ScanRef, cancel: &AtomicBool) -> 
 
 // ------------------------------------------------------------------ safe removal
 
-const PROTECTED: &[&str] = &["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library", "Applications", "Public", "Developer"];
+const PROTECTED: &[&str] = &["Desktop", "Documents", "Downloads", "Movies", "Videos", "Music", "Pictures", "Library", "Applications", "Public", "Developer", "Templates"];
+
+/// Linux: the places that hold keys, settings and mail. Nothing inside them is offered for the Trash, and the folders themselves never are
+const PROTECTED_DOT: &[&str] = &[".ssh", ".gnupg", ".config", ".local", ".mozilla", ".thunderbird", ".password-store", ".var"];
 
 /// Only ever allow moving things the user could reasonably own, never system or top-level folders.
 pub fn safe_to_trash(p: &Path) -> Result<(), String> {
@@ -483,6 +490,12 @@ pub fn safe_to_trash(p: &Path) -> Result<(), String> {
     if let Ok(rel) = p.strip_prefix(&h) {
         if rel.components().count() == 1 && PROTECTED.contains(&rel.to_string_lossy().as_ref()) {
             return Err("That is a standard folder".into());
+        }
+        // top-level dot folders with keys and settings: only their cache subfolders (".local/share/Trash" is not one) are ever touched through the cache list
+        if let Some(first) = rel.components().next().map(|c| c.as_os_str().to_string_lossy().to_string()) {
+            if PROTECTED_DOT.contains(&first.as_str()) && !(first == ".var" && rel.to_string_lossy().contains("/cache")) {
+                return Err("Settings and keys live here".into());
+            }
         }
         let rels = rel.to_string_lossy();
         if rels.starts_with("Library") && !(rels.starts_with("Library/Caches") || rels.starts_with("Library/Logs") || rels.starts_with("Library/Developer") || rels.starts_with("Library/Application Support/MobileSync")) {
@@ -522,7 +535,36 @@ pub fn trash(p: &Path) -> Result<(), String> {
         dest = dir.join(format!("{} ({})", name, n));
         n += 1;
     }
-    std::fs::rename(p, &dest).map_err(|e| format!("{}: {}", name, e))
+    // freedesktop Trash: a `.trashinfo` next to the file says where it came from, so a file manager can put it back
+    let info = if cfg!(target_os = "linux") {
+        let info_dir = dir.parent().map(|d| d.join("info")).ok_or("bad trash")?;
+        std::fs::create_dir_all(&info_dir).map_err(|e| e.to_string())?;
+        let f = info_dir.join(format!("{}.trashinfo", dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        std::fs::write(&f, trash_info(p, &local_now())).map_err(|e| e.to_string())?;
+        Some(f)
+    } else {
+        None
+    };
+    std::fs::rename(p, &dest).map_err(|e| {
+        if let Some(f) = &info {
+            let _ = std::fs::remove_file(f);
+        }
+        format!("{}: {}", name, e)
+    })
+}
+
+/// percent-encoded path as the Trash specification wants it (letters, digits and `/ - _ . ~` stay)
+pub fn trash_path_encode(p: &str) -> String {
+    p.bytes().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect()
+}
+
+/// the text of a `.trashinfo` file
+pub fn trash_info(original: &Path, when: &str) -> String {
+    format!("[Trash Info]\nPath={}\nDeletionDate={}\n", trash_path_encode(&original.to_string_lossy()), when)
+}
+
+fn local_now() -> String {
+    Command::new("date").arg("+%Y-%m-%dT%H:%M:%S").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
 pub fn reveal(p: &Path) {
@@ -538,6 +580,23 @@ pub fn reveal(p: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_trash_info_follows_the_specification() {
+        assert_eq!(trash_path_encode("/home/u/My file (1).txt"), "/home/u/My%20file%20%281%29.txt");
+        assert_eq!(trash_path_encode("/home/u/ж.txt"), "/home/u/%D0%B6.txt");
+        let t = trash_info(Path::new("/home/u/a b"), "2026-11-26T10:00:00");
+        assert_eq!(t, "[Trash Info]\nPath=/home/u/a%20b\nDeletionDate=2026-11-26T10:00:00\n");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn keys_and_settings_are_never_offered_for_the_trash() {
+        let h = home();
+        for p in [".ssh/id_ed25519", ".gnupg", ".config/nemo/shell.json", ".local/share/keyrings", ".mozilla/firefox/x"] {
+            assert!(safe_to_trash(&h.join(p)).is_err(), "{p}");
+        }
+    }
 
     #[test]
     fn refuses_unsafe_paths() {

@@ -17,8 +17,8 @@ use crate::theme::*;
 
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c_card())
+        .stroke(Stroke::new(1.0_f32, c_border()))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
@@ -33,8 +33,8 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// Recessed panel inside a card (chart wells, code blocks).
 pub fn inset<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
-        .fill(INSET)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c_inset())
+        .stroke(Stroke::new(1.0_f32, c_border()))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
@@ -49,7 +49,7 @@ pub fn section(ui: &mut Ui, icon: Icon, text: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = S2;
         let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-        icons::paint(ui.painter(), r, icon, DIM);
+        icons::paint(ui.painter(), r, icon, c_dim());
         ui.label(RichText::new(text).size(15.0).strong());
     });
     ui.add_space(S1);
@@ -60,11 +60,11 @@ pub fn title(ui: &mut Ui, text: &str) {
 }
 
 pub fn small_caps(ui: &mut Ui, text: &str) {
-    term_label(ui, RichText::new(text.to_uppercase()).size(11.0).color(DIM).strong(), text);
+    term_label(ui, RichText::new(text.to_uppercase()).size(11.0).color(c_dim()).strong(), text);
 }
 
 pub fn dim(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text.into()).color(DIM));
+    ui.label(RichText::new(text.into()).color(c_dim()));
 }
 
 pub fn mono(text: impl Into<String>) -> RichText {
@@ -84,10 +84,10 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
 
 pub fn sev_color(s: Sev) -> Color32 {
     match s {
-        Sev::Good => GOOD,
-        Sev::Note => INFO,
-        Sev::Warn => WARN,
-        Sev::Bad => BAD,
+        Sev::Good => c_good(),
+        Sev::Note => c_info(),
+        Sev::Warn => c_warn(),
+        Sev::Bad => c_bad(),
     }
 }
 
@@ -121,7 +121,7 @@ pub fn status_icon(ui: &mut Ui, s: Sev, size: f32) {
 // ---------------------------------------------------------------- text blocks
 
 pub fn explain(ui: &mut Ui, level: Level, b: &str, i: &str, a: &str) {
-    ui.add(egui::Label::new(RichText::new(level.pick(b, i, a)).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+    ui.add(egui::Label::new(RichText::new(level.pick(b, i, a)).color(c_text())).wrap());
 }
 
 /// Compact "what is this?" banner tinted by the active level. Open by default for beginners,
@@ -154,7 +154,7 @@ pub fn about(ui: &mut Ui, level: Level, heading: &str, b: &str, i: &str, a: &str
 pub fn bar(ui: &mut Ui, frac: f32, color: Color32, height: f32) {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(99), RAISED);
+    ui.painter().rect_filled(rect, CornerRadius::same(99), c_raised());
     let f = frac.clamp(0.0, 1.0);
     if f > 0.0 {
         let r = Rect::from_min_size(rect.min, vec2((rect.width() * f).max(height), height));
@@ -167,11 +167,11 @@ pub fn threshold_bar(ui: &mut Ui, value: f32, warn: f32, bad: f32, height: f32) 
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, height + 8.0), Sense::hover());
     let track = Rect::from_min_size(rect.min + vec2(0.0, 4.0), vec2(rect.width(), height));
-    ui.painter().rect_filled(track, CornerRadius::same(99), RAISED);
-    let col = if value >= bad { BAD } else if value >= warn { WARN } else { GOOD };
+    ui.painter().rect_filled(track, CornerRadius::same(99), c_raised());
+    let col = if value >= bad { c_bad() } else if value >= warn { c_warn() } else { c_good() };
     let f = value.clamp(0.0, 1.0);
     ui.painter().rect_filled(Rect::from_min_size(track.min, vec2((track.width() * f).max(height), height)), CornerRadius::same(99), col);
-    for (t, c) in [(warn, WARN), (bad, BAD)] {
+    for (t, c) in [(warn, c_warn()), (bad, c_bad())] {
         let x = track.left() + track.width() * t.clamp(0.0, 1.0);
         ui.painter().line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.5_f32, c));
     }
@@ -180,7 +180,7 @@ pub fn threshold_bar(ui: &mut Ui, value: f32, warn: f32, bad: f32, height: f32) 
 pub fn stacked_bar(ui: &mut Ui, segs: &[(f32, Color32)], height: f32) -> Rect {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(6), RAISED);
+    ui.painter().rect_filled(rect, CornerRadius::same(6), c_raised());
     let mut x = rect.left();
     for (f, c) in segs {
         let sw = rect.width() * f.clamp(0.0, 1.0);
@@ -189,7 +189,7 @@ pub fn stacked_bar(ui: &mut Ui, segs: &[(f32, Color32)], height: f32) -> Rect {
             x += sw;
         }
     }
-    ui.painter().rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside);
     rect
 }
 
@@ -198,7 +198,7 @@ pub fn legend_dot(ui: &mut Ui, color: Color32, text: &str) {
         ui.spacing_mut().item_spacing.x = 5.0;
         let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
         ui.painter().rect_filled(r, CornerRadius::same(3), color);
-        ui.label(RichText::new(text).size(12.0).color(DIM));
+        ui.label(RichText::new(text).size(12.0).color(c_dim()));
     });
 }
 
@@ -214,12 +214,12 @@ pub fn heat_strip(ui: &mut Ui, values: &[f32]) {
             let (r, resp) = ui.allocate_exact_size(vec2(cell, 44.0), Sense::hover());
             let c = load_color(*v, 60.0, 85.0);
             let t = (*v / 100.0).clamp(0.0, 1.0);
-            ui.painter().rect_filled(r, CornerRadius::same(6), INSET);
+            ui.painter().rect_filled(r, CornerRadius::same(6), c_inset());
             let fill = Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * t), r.max);
             ui.painter().rect_filled(fill, CornerRadius::same(6), c.linear_multiply(0.55));
-            ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
-            ui.painter().text(r.center() - vec2(0.0, 6.0), Align2::CENTER_CENTER, format!("{:.0}", v), FontId::monospace(13.0), TEXT);
-            ui.painter().text(r.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, format!("c{}", i), FontId::proportional(10.0), DIM);
+            ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside);
+            ui.painter().text(r.center() - vec2(0.0, 6.0), Align2::CENTER_CENTER, format!("{:.0}", v), FontId::monospace(13.0), c_text());
+            ui.painter().text(r.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, format!("c{}", i), FontId::proportional(10.0), c_dim());
             resp.on_hover_text(format!("Core {}: {:.1}% busy", i, v));
         }
     });
@@ -240,14 +240,14 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
     };
     let start = std::f32::consts::PI * 0.75;
     let sweep = std::f32::consts::PI * 1.5;
-    ui.painter().add(Shape::line(arc(start, start + sweep), Stroke::new(th, RAISED)));
+    ui.painter().add(Shape::line(arc(start, start + sweep), Stroke::new(th, c_raised())));
     let f = frac.clamp(0.0, 1.0);
     if f > 0.005 {
         ui.painter().add(Shape::line(arc(start, start + sweep * f), Stroke::new(th, color)));
     }
     let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
-    ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), TEXT);
-    ui.painter().text(c + vec2(0.0, size * 0.17), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.12), DIM);
+    ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
+    ui.painter().text(c + vec2(0.0, size * 0.17), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.12), c_dim());
 }
 
 pub fn sparkline(ui: &mut Ui, data: &VecDeque<f32>, color: Color32, max: f32, height: f32) {
@@ -287,17 +287,17 @@ pub fn line_chart_t(ui: &mut Ui, series: &[Series], max: f32, height: f32, windo
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, CornerRadius::same(8), INSET);
-    p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
+    p.rect_filled(rect, CornerRadius::same(8), c_inset());
+    p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside);
     let plot = Rect::from_min_max(rect.min + vec2(80.0, 10.0), rect.max - vec2(12.0, 22.0));
     for k in 0..=4 {
         let f = k as f32 / 4.0;
         let y = plot.bottom() - plot.height() * f;
-        p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0_f32, BORDER.linear_multiply(0.7)));
-        p.text(pos2(plot.left() - 8.0, y), Align2::RIGHT_CENTER, fmt(max * f), FontId::monospace(10.5), DIM);
+        p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0_f32, c_border().linear_multiply(0.7)));
+        p.text(pos2(plot.left() - 8.0, y), Align2::RIGHT_CENTER, fmt(max * f), FontId::monospace(10.5), c_dim());
     }
-    p.text(pos2(plot.left(), plot.bottom() + 5.0), Align2::LEFT_TOP, format!("{} ago", crate::level::duration((window as f32 * secs) as u64)), FontId::proportional(11.0), DIM);
-    p.text(pos2(plot.right(), plot.bottom() + 5.0), Align2::RIGHT_TOP, "now", FontId::proportional(11.0), DIM);
+    p.text(pos2(plot.left(), plot.bottom() + 5.0), Align2::LEFT_TOP, format!("{} ago", crate::level::duration((window as f32 * secs) as u64)), FontId::proportional(11.0), c_dim());
+    p.text(pos2(plot.right(), plot.bottom() + 5.0), Align2::RIGHT_TOP, "now", FontId::proportional(11.0), c_dim());
     let m = max.max(0.0001);
     let xs = |len: usize, i: usize| plot.left() + plot.width() * (window - len + i) as f32 / (window - 1) as f32;
     let ys = |v: f32| plot.bottom() - plot.height() * (v / m).clamp(0.0, 1.0);
@@ -324,21 +324,21 @@ pub fn line_chart_t(ui: &mut Ui, series: &[Series], max: f32, height: f32, windo
                 let back = ((1.0 - frac) * (window - 1) as f32).round() as usize;
                 if back < len {
                     let x = plot.right() - plot.width() * back as f32 / (window - 1) as f32;
-                    p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0_f32, DIM));
+                    p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0_f32, c_dim()));
                     let mut text = format!("{} ago", crate::level::duration((back as f32 * secs) as u64));
                     for s in series {
                         let i = s.data.len() - 1 - back.min(s.data.len() - 1);
                         text.push_str(&format!("\n{}: {}", s.name, fmt(s.data[i])));
                     }
-                    let galley = p.layout(text, FontId::proportional(12.0), TEXT, 240.0);
+                    let galley = p.layout(text, FontId::proportional(12.0), c_text(), 240.0);
                     let sz = galley.size() + vec2(14.0, 10.0);
                     let mut tl = pos2(x + 10.0, plot.top() + 6.0);
                     if tl.x + sz.x > rect.right() {
                         tl.x = x - 10.0 - sz.x;
                     }
-                    p.rect_filled(Rect::from_min_size(tl, sz), CornerRadius::same(6), RAISED);
-                    p.rect_stroke(Rect::from_min_size(tl, sz), CornerRadius::same(6), Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
-                    p.galley(tl + vec2(7.0, 5.0), galley, TEXT);
+                    p.rect_filled(Rect::from_min_size(tl, sz), CornerRadius::same(6), c_raised());
+                    p.rect_stroke(Rect::from_min_size(tl, sz), CornerRadius::same(6), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside);
+                    p.galley(tl + vec2(7.0, 5.0), galley, c_text());
                 }
             }
         }
@@ -355,7 +355,7 @@ pub fn stats_row(ui: &mut Ui, data: &VecDeque<f32>, window: usize, fmt: &dyn Fn(
     let s = stats(data, window);
     ui.horizontal_wrapped(|ui| {
         for (k, v) in [("min", s.min), ("avg", s.mean), ("p95", s.p95), ("max", s.max), ("now", s.last)] {
-            ui.label(RichText::new(k).size(11.5).color(DIM));
+            ui.label(RichText::new(k).size(11.5).color(c_dim()));
             ui.label(mono(fmt(v)).strong());
             ui.add_space(S2);
         }
@@ -372,10 +372,10 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
         ui.spacing_mut().item_spacing.x = 6.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == current;
-            let text = RichText::new(*l).color(if on { Color32::from_rgb(0x0B, 0x12, 0x22) } else { TEXT }).strong();
+            let text = RichText::new(*l).color(if on { c_on_accent() } else { c_text() }).strong();
             let b = egui::Button::new(text)
-                .fill(if on { color } else { RAISED })
-                .stroke(Stroke::new(1.0_f32, if on { color } else { BORDER }))
+                .fill(if on { color } else { c_raised() })
+                .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
                 .corner_radius(CornerRadius::same(99));
             if ui.add(b).clicked() {
                 out = Some(i);
@@ -388,21 +388,21 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
 pub fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        term_label(ui, RichText::new(label.to_uppercase()).size(10.5).color(DIM).strong(), label);
+        term_label(ui, RichText::new(label.to_uppercase()).size(10.5).color(c_dim()).strong(), label);
         ui.label(RichText::new(value).size(20.0).color(color).strong());
     });
 }
 
 pub fn kv(ui: &mut Ui, k: &str, v: &str) {
     ui.horizontal_wrapped(|ui| {
-        term_label(ui, RichText::new(k).color(DIM), k);
+        term_label(ui, RichText::new(k).color(c_dim()), k);
         ui.label(RichText::new(v).strong());
     });
 }
 
 pub fn kv_help(ui: &mut Ui, k: &str, v: &str, help: &str) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(k).color(DIM)).on_hover_text(help);
+        ui.label(RichText::new(k).color(c_dim())).on_hover_text(help);
         ui.label(RichText::new(v).strong()).on_hover_text(help);
     });
 }
@@ -411,7 +411,7 @@ pub fn kv_help(ui: &mut Ui, k: &str, v: &str, help: &str) {
 pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(&str, String)]) {
     egui::Grid::new(id).num_columns(2).spacing([S4, 4.0]).show(ui, |ui| {
         for (k, v) in rows {
-            term_label(ui, RichText::new(*k).color(DIM), k);
+            term_label(ui, RichText::new(*k).color(c_dim()), k);
             ui.label(mono(v.clone()));
             ui.end_row();
         }
@@ -433,9 +433,9 @@ pub fn small_btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 /// The one main action on a screen.
 pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text.into()).size(14.0).strong().color(Color32::from_rgb(0x08, 0x10, 0x20)))
-            .fill(ACCENT)
-            .stroke(Stroke::new(1.5_f32, Color32::from_rgb(0x93, 0xC5, 0xFD)))
+        egui::Button::new(RichText::new(text.into()).size(14.0).strong().color(c_on_accent()))
+            .fill(c_accent())
+            .stroke(Stroke::new(1.5_f32, c_text()))
             .min_size(vec2(0.0, 36.0)),
     )
 }
@@ -443,9 +443,9 @@ pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 /// Destructive action.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text.into()).size(13.5).strong().color(Color32::WHITE))
-            .fill(Color32::from_rgb(0xB9, 0x3A, 0x4A))
-            .stroke(Stroke::new(1.5_f32, BAD))
+        egui::Button::new(RichText::new(text.into()).size(13.5).strong().color(c_text()))
+            .fill(c_bad().linear_multiply(0.55))
+            .stroke(Stroke::new(1.5_f32, c_bad()))
             .min_size(vec2(0.0, 32.0)),
     )
 }
@@ -453,9 +453,9 @@ pub fn danger(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 /// Two-state toggle that looks like a button.
 pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
     let (fill, stroke, col) = if on {
-        (ACCENT.linear_multiply(0.30), ACCENT, TEXT)
+        (c_accent().linear_multiply(0.30), c_accent(), c_text())
     } else {
-        (BTN, BTN_BORDER, DIM)
+        (c_btn(), c_btn_border(), c_dim())
     };
     ui.add(egui::Button::new(RichText::new(text).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)))
 }
@@ -469,7 +469,7 @@ pub fn term_label(ui: &mut Ui, text: RichText, key: &str) -> egui::Response {
             let resp = ui.add(egui::Label::new(text).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.hovered() {
                 let r = resp.rect;
-                ui.painter().line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0_f32, ACCENT));
+                ui.painter().line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0_f32, c_accent()));
             }
             if resp.clicked() {
                 crate::glossary::open(ui.ctx(), t.title);

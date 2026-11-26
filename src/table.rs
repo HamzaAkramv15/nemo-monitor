@@ -74,13 +74,13 @@ fn table_body(
 
     // header
     let (hr, _) = ui.allocate_exact_size(vec2(total_w, 30.0), Sense::hover());
-    ui.painter().rect_filled(hr, CornerRadius::same(8), CARD2);
+    ui.painter().rect_filled(hr, CornerRadius::same(8), c_card2());
     let mut x = hr.left() + 10.0 + gutter;
     for (i, c) in cols.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(x, hr.top()), vec2(widths[i], hr.height()));
         let resp = ui.interact(cell, ui.id().with(("hdr", i)), Sense::click());
         let arrow = if sort.0 == i { if sort.1 { " ▼" } else { " ▲" } } else { "" };
-        let color = if sort.0 == i { ACCENT } else { DIM };
+        let color = if sort.0 == i { c_accent() } else { c_dim() };
         let (pos, al) = if c.right { (pos2(cell.right() - 10.0, cell.center().y), Align2::RIGHT_CENTER) } else { (pos2(cell.left(), cell.center().y), Align2::LEFT_CENTER) };
         ui.painter().text(pos, al, format!("{}{}", c.title, arrow), FontId::proportional(12.5), color);
         if resp.clicked() {
@@ -98,12 +98,12 @@ fn table_body(
             let (rect, resp) = ui.allocate_exact_size(vec2(total_w - 8.0, ROW_H), Sense::click());
             let sel = selected == Some(row.id);
             if sel {
-                ui.painter().rect_filled(rect, CornerRadius::same(8), ACCENT.linear_multiply(0.22));
-                ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, ACCENT.linear_multiply(0.7)), egui::StrokeKind::Inside);
+                ui.painter().rect_filled(rect, CornerRadius::same(8), c_accent().linear_multiply(0.22));
+                ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, c_accent().linear_multiply(0.7)), egui::StrokeKind::Inside);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect, CornerRadius::same(8), CARD);
+                ui.painter().rect_filled(rect, CornerRadius::same(8), c_card());
             } else if ri % 2 == 1 {
-                ui.painter().rect_filled(rect, CornerRadius::same(8), CARD.linear_multiply(0.55));
+                ui.painter().rect_filled(rect, CornerRadius::same(8), c_card().linear_multiply(0.55));
             }
             let mut x = rect.left() + 10.0;
             let mut toggled_here = false;
@@ -111,11 +111,11 @@ fn table_body(
                 let cb = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(20.0, 20.0));
                 let cr = ui.interact(cb.expand(4.0), ui.id().with(("chk", row.id, ri)), Sense::click());
                 let on = ch;
-                ui.painter().rect_filled(cb, CornerRadius::same(5), if on { ACCENT } else { INSET });
-                ui.painter().rect_stroke(cb, CornerRadius::same(5), Stroke::new(1.5_f32, if on || cr.hovered() { ACCENT } else { BTN_BORDER }), egui::StrokeKind::Inside);
+                ui.painter().rect_filled(cb, CornerRadius::same(5), if on { c_accent() } else { c_inset() });
+                ui.painter().rect_stroke(cb, CornerRadius::same(5), Stroke::new(1.5_f32, if on || cr.hovered() { c_accent() } else { c_btn_border() }), egui::StrokeKind::Inside);
                 if on {
-                    ui.painter().line_segment([cb.left_center() + vec2(4.0, 1.0), cb.center() + vec2(-1.0, 4.5)], Stroke::new(2.0_f32, Color32::from_rgb(0x08, 0x10, 0x20)));
-                    ui.painter().line_segment([cb.center() + vec2(-1.0, 4.5), cb.right_center() + vec2(-3.5, -4.0)], Stroke::new(2.0_f32, Color32::from_rgb(0x08, 0x10, 0x20)));
+                    ui.painter().line_segment([cb.left_center() + vec2(4.0, 1.0), cb.center() + vec2(-1.0, 4.5)], Stroke::new(2.0_f32, c_on_accent()));
+                    ui.painter().line_segment([cb.center() + vec2(-1.0, 4.5), cb.right_center() + vec2(-3.5, -4.0)], Stroke::new(2.0_f32, c_on_accent()));
                 }
                 if cr.clicked() {
                     out.toggled = Some(row.id);
@@ -131,7 +131,7 @@ fn table_body(
                 let (pos, al) = if right { (pos2(crect.right() - 4.0, crect.center().y), Align2::RIGHT_CENTER) } else { (pos2(crect.left(), crect.center().y), Align2::LEFT_CENTER) };
                 match cell {
                     Cell::T(t) => {
-                        p.text(pos, al, t, FontId::proportional(13.5), TEXT);
+                        p.text(pos, al, t, FontId::proportional(13.5), c_text());
                     }
                     Cell::C(t, c) => {
                         p.text(pos, al, t, FontId::proportional(13.5), *c);
@@ -139,10 +139,10 @@ fn table_body(
                     Cell::Bar(f, c, t) => {
                         let bw = (crect.width() * 0.34).min(60.0);
                         let br = Rect::from_min_size(pos2(crect.left(), crect.center().y - 4.0), vec2(bw, 8.0));
-                        p.rect_filled(br, CornerRadius::same(99), CARD2);
+                        p.rect_filled(br, CornerRadius::same(99), c_card2());
                         let fr = Rect::from_min_size(br.min, vec2((bw * f.clamp(0.0, 1.0)).max(3.0), 8.0));
                         p.rect_filled(fr, CornerRadius::same(99), *c);
-                        p.text(pos2(br.right() + 8.0, crect.center().y), Align2::LEFT_CENTER, t, FontId::proportional(13.0), TEXT);
+                        p.text(pos2(br.right() + 8.0, crect.center().y), Align2::LEFT_CENTER, t, FontId::proportional(13.0), c_text());
                     }
                 }
                 x += w;

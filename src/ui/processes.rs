@@ -104,25 +104,25 @@ fn hash_str(s: &str) -> u64 {
 
 fn cpu_word(share: f32) -> (&'static str, Color32) {
     if share < 1.0 {
-        ("barely working", GOOD)
+        ("barely working", c_good())
     } else if share < 8.0 {
-        ("light", GOOD)
+        ("light", c_good())
     } else if share < 30.0 {
-        ("moderate", WARN)
+        ("moderate", c_warn())
     } else {
-        ("heavy", BAD)
+        ("heavy", c_bad())
     }
 }
 
 fn mem_word(frac: f32) -> (&'static str, Color32) {
     if frac < 0.01 {
-        ("tiny", GOOD)
+        ("tiny", c_good())
     } else if frac < 0.05 {
-        ("small", GOOD)
+        ("small", c_good())
     } else if frac < 0.15 {
-        ("medium", WARN)
+        ("medium", c_warn())
     } else {
-        ("large", BAD)
+        ("large", c_bad())
     }
 }
 
@@ -162,7 +162,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
     });
     if let Some((m, t, ok)) = &st.msg {
         if t.elapsed() < Duration::from_secs(8) {
-            ui.label(RichText::new(m).color(if *ok { GOOD } else { BAD }));
+            ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
         }
     }
     ui.add_space(S1);
@@ -328,14 +328,14 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
                             Cell::T(format!("{}{}", g.app, if g.count > 1 { format!("  ({} parts)", g.count) } else { String::new() })),
                             Cell::Bar((share / 40.0).min(1.0), cc, w.to_string()),
                             Cell::Bar((mf * 4.0).min(1.0), mc, format!("{} · {}", mw, level::bytes(g.mem))),
-                            Cell::C(info.kind.label().to_string(), DIM),
+                            Cell::C(info.kind.label().to_string(), c_dim()),
                         ]
                     }
                     _ => vec![
                         Cell::T(g.app.clone()),
                         Cell::T(g.count.to_string()),
                         Cell::Bar((g.cpu / ncores / 50.0).min(1.0), load_color(g.cpu / ncores, 25.0, 60.0), format!("{:.1}", g.cpu)),
-                        Cell::Bar((g.mem as f32 / mem_total * 4.0).min(1.0), ACCENT, level::bytes(g.mem)),
+                        Cell::Bar((g.mem as f32 / mem_total * 4.0).min(1.0), c_accent(), level::bytes(g.mem)),
                         Cell::T(format!("{} / {}", level::bytes(g.read), level::bytes(g.write))),
                     ],
                 };
@@ -398,25 +398,25 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
                 Level::Advanced => vec![
                     Cell::T(p.name.clone()),
                     Cell::T(p.pid.to_string()),
-                    Cell::C(p.ppid.map(|x| x.to_string()).unwrap_or("-".into()), DIM),
+                    Cell::C(p.ppid.map(|x| x.to_string()).unwrap_or("-".into()), c_dim()),
                     Cell::T(if p.threads > 0 { p.threads.to_string() } else { "-".into() }),
                     Cell::T(p.nice.to_string()),
-                    Cell::C(p.status.clone(), DIM),
+                    Cell::C(p.status.clone(), c_dim()),
                     Cell::C(format!("{:.1}", p.cpu), load_color(p.cpu / ncores, 25.0, 60.0)),
                     Cell::T(level::duration(p.cpu_time_s)),
                     Cell::T(level::bytes(p.mem)),
-                    Cell::C(level::bytes(p.virt), DIM),
+                    Cell::C(level::bytes(p.virt), c_dim()),
                     Cell::T(level::bytes(p.read_bps)),
                     Cell::T(level::bytes(p.write_bps)),
-                    Cell::C(p.user.clone(), DIM),
+                    Cell::C(p.user.clone(), c_dim()),
                 ],
                 _ => vec![
                     Cell::T(p.name.clone()),
                     Cell::T(p.pid.to_string()),
                     Cell::Bar((p.cpu / ncores / 50.0).min(1.0), load_color(p.cpu / ncores, 25.0, 60.0), format!("{:.1}", p.cpu)),
-                    Cell::Bar((p.mem as f32 / mem_total * 4.0).min(1.0), ACCENT, level::bytes(p.mem)),
+                    Cell::Bar((p.mem as f32 / mem_total * 4.0).min(1.0), c_accent(), level::bytes(p.mem)),
                     Cell::T(format!("{} / {}", level::bytes(p.read_bps), level::bytes(p.write_bps))),
-                    Cell::C(p.user.clone(), DIM),
+                    Cell::C(p.user.clone(), c_dim()),
                 ],
             };
             Row { check: None, id: p.pid as u64, cells }
@@ -471,21 +471,21 @@ fn safety_advice(level: Level, s: Safety) -> &'static str {
 
 fn kind_color(k: Kind) -> Color32 {
     match k {
-        Kind::System => VIOLET,
-        Kind::App => ACCENT,
-        Kind::Helper => INFO,
-        Kind::Background => WARN,
-        Kind::Terminal => GOOD,
-        Kind::Unknown => DIM,
+        Kind::System => c_violet(),
+        Kind::App => c_accent(),
+        Kind::Helper => c_info(),
+        Kind::Background => c_warn(),
+        Kind::Terminal => c_good(),
+        Kind::Unknown => c_dim(),
     }
 }
 
 fn safety_color(s: Safety) -> Color32 {
     match s {
-        Safety::Never => BAD,
-        Safety::Restarts => WARN,
-        Safety::Yes => GOOD,
-        Safety::Unknown => DIM,
+        Safety::Never => c_bad(),
+        Safety::Restarts => c_warn(),
+        Safety::Yes => c_good(),
+        Safety::Unknown => c_dim(),
     }
 }
 
@@ -556,7 +556,7 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
     ui.horizontal(|ui| {
         if grouped {
             dim(ui, "To close a whole app, quit it from its menu (Cmd+Q).");
-        } else if ui.add_enabled(killable, egui::Button::new(RichText::new("End process...").color(BAD))).clicked() {
+        } else if ui.add_enabled(killable, egui::Button::new(RichText::new("End process...").color(c_bad()))).clicked() {
             st.confirm = Some(p.lead.pid);
         }
     });
@@ -581,7 +581,7 @@ fn inspector(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], grouped
                 end_button(ui, st, &p, &info, grouped);
             });
         });
-        if let Some(i) = chips(ui, &["Summary", "Resources", "Lineage", "Command", "Sockets"], st.tab, VIOLET) {
+        if let Some(i) = chips(ui, &["Summary", "Resources", "Lineage", "Command", "Sockets"], st.tab, c_violet()) {
             st.tab = i;
         }
         ui.add_space(S1);
@@ -598,9 +598,9 @@ fn inspector(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], grouped
 fn inspector_summary(ui: &mut Ui, c: &Ctx, p: &Picked, info: &knowledge::Info, grouped: bool) {
     let ncores = c.snap.cores.len().max(1) as f32;
     ui.columns(2, |cols| {
-        cols[0].add(egui::Label::new(RichText::new(&info.advanced).color(Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+        cols[0].add(egui::Label::new(RichText::new(&info.advanced).color(c_text())).wrap());
         cols[0].add_space(S2);
-        cols[0].add(egui::Label::new(RichText::new(safety_advice(Level::Advanced, info.safety)).color(DIM)).wrap());
+        cols[0].add(egui::Label::new(RichText::new(safety_advice(Level::Advanced, info.safety)).color(c_dim())).wrap());
         let l = &p.lead;
         kv_grid(&mut cols[1], "adv_sum", &[
             ("CPU", format!("{:.2}% of a core  ({:.2}% of machine)", p.cpu, p.cpu / ncores)),
@@ -623,13 +623,13 @@ fn inspector_resources(ui: &mut Ui, st: &ProcState) {
     ui.columns(3, |cols| {
         cols[0].label(RichText::new("CPU (% of one core)").strong());
         let mx = History::max_of(&st.h_cpu, 100.0) * 1.1;
-        line_chart(&mut cols[0], &[Series { data: &st.h_cpu, color: ACCENT, name: "CPU %" }], mx, 120.0, 60, &|v| format!("{:.0}%", v));
+        line_chart(&mut cols[0], &[Series { data: &st.h_cpu, color: c_accent(), name: "CPU %" }], mx, 120.0, 60, &|v| format!("{:.0}%", v));
         cols[1].label(RichText::new("Resident memory").strong());
         let mx = History::max_of(&st.h_mem, 1e6) * 1.1;
-        line_chart(&mut cols[1], &[Series { data: &st.h_mem, color: VIOLET, name: "RSS" }], mx, 120.0, 60, &|v| level::bytes(v as u64));
+        line_chart(&mut cols[1], &[Series { data: &st.h_mem, color: c_violet(), name: "RSS" }], mx, 120.0, 60, &|v| level::bytes(v as u64));
         cols[2].label(RichText::new("Disk I/O").strong());
         let mx = History::max_of(&st.h_rd, 1e5).max(History::max_of(&st.h_wr, 1e5)) * 1.1;
-        line_chart(&mut cols[2], &[Series { data: &st.h_rd, color: INFO, name: "read" }, Series { data: &st.h_wr, color: GOOD, name: "write" }], mx, 120.0, 60, &|v| level::rate(v as u64));
+        line_chart(&mut cols[2], &[Series { data: &st.h_rd, color: c_info(), name: "read" }, Series { data: &st.h_wr, color: c_good(), name: "write" }], mx, 120.0, 60, &|v| level::rate(v as u64));
     });
 }
 
@@ -659,16 +659,16 @@ fn inspector_lineage(ui: &mut Ui, c: &Ctx, st: &mut ProcState, p: &Picked) {
         for (i, a) in chain.iter().enumerate() {
             ui0.horizontal(|ui| {
                 ui.add_space(i as f32 * 14.0);
-                ui.label(RichText::new(">").color(FAINT));
+                ui.label(RichText::new(">").color(c_faint()));
                 ui.label(RichText::new(&a.name).strong());
-                ui.label(mono(format!("pid {}", a.pid)).color(DIM));
+                ui.label(mono(format!("pid {}", a.pid)).color(c_dim()));
             });
         }
         ui0.horizontal(|ui| {
             ui.add_space(chain.len() as f32 * 14.0);
-            ui.label(RichText::new("*").color(VIOLET));
-            ui.label(RichText::new(&p.lead.name).strong().color(VIOLET));
-            ui.label(mono(format!("pid {}", p.lead.pid)).color(DIM));
+            ui.label(RichText::new("*").color(c_violet()));
+            ui.label(RichText::new(&p.lead.name).strong().color(c_violet()));
+            ui.label(mono(format!("pid {}", p.lead.pid)).color(c_dim()));
         });
         let ui1 = &mut cols[1];
         small_caps(ui1, "Children");
@@ -682,7 +682,7 @@ fn inspector_lineage(ui: &mut Ui, c: &Ctx, st: &mut ProcState, p: &Picked) {
                     st.sel = Some(Sel::Pid(k.pid));
                 }
                 ui.label(RichText::new(&k.name).strong());
-                ui.label(mono(format!("pid {}  {:.1}%  {}", k.pid, k.cpu, level::bytes(k.mem))).color(DIM));
+                ui.label(mono(format!("pid {}  {:.1}%  {}", k.pid, k.cpu, level::bytes(k.mem))).color(c_dim()));
             });
         }
         if kids.len() > 18 {
@@ -704,7 +704,7 @@ fn inspector_command(ui: &mut Ui, p: &Picked) {
         ui.add(egui::Label::new(mono(if cmd.is_empty() { "(not readable)".to_string() } else { cmd })).wrap());
     });
     ui.add_space(S2);
-    ui.label(RichText::new(format!("Start time (epoch): {}   ·   owner: {}", l.start_time, l.user)).color(DIM));
+    ui.label(RichText::new(format!("Start time (epoch): {}   ·   owner: {}", l.start_time, l.user)).color(c_dim()));
 }
 
 fn inspector_sockets(ui: &mut Ui, c: &Ctx, p: &Picked) {
@@ -715,7 +715,7 @@ fn inspector_sockets(ui: &mut Ui, c: &Ctx, p: &Picked) {
     }
     egui::Grid::new("sock").num_columns(5).spacing([S4, 4.0]).show(ui, |ui| {
         for h in ["Proto", "Local", "Remote", "Service", "State"] {
-            ui.label(RichText::new(h).size(11.0).color(DIM).strong());
+            ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
         }
         ui.end_row();
         for x in conns.iter().take(40) {
@@ -723,7 +723,7 @@ fn inspector_sockets(ui: &mut Ui, c: &Ctx, p: &Picked) {
             ui.label(mono(&x.proto));
             ui.label(mono(&x.local));
             ui.label(mono(if x.remote.is_empty() { "*" } else { &x.remote }));
-            ui.label(RichText::new(level::port_name(port).unwrap_or("")).color(DIM).size(12.0));
+            ui.label(RichText::new(level::port_name(port).unwrap_or("")).color(c_dim()).size(12.0));
             ui.label(mono(&x.state));
             ui.end_row();
         }
@@ -750,7 +750,7 @@ fn confirm_dialog(ctx: &egui::Context, c: &Ctx, st: &mut ProcState) {
                 if btn(ui, "Cancel").clicked() {
                     close = true;
                 }
-                if ui.add(egui::Button::new(RichText::new("End process").strong()).fill(BAD.linear_multiply(0.5))).clicked() {
+                if ui.add(egui::Button::new(RichText::new("End process").strong()).fill(c_bad().linear_multiply(0.5))).clicked() {
                     st.msg = Some(match end_process(pid) {
                         Ok(m) => (m, Instant::now(), true),
                         Err(e) => (e, Instant::now(), false),

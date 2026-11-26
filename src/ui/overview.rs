@@ -50,10 +50,10 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let w = worst(c.findings);
     let sc = score(c.findings);
     let (col, head, sub) = match w {
-        Sev::Good => (GOOD, "Your Mac is healthy", "Everything we looked at is in a normal range."),
-        Sev::Note => (INFO, "Your Mac is doing fine", "A couple of small things are worth knowing about."),
-        Sev::Warn => (WARN, "Your Mac needs a little care", "Something is outside the normal range. It is easy to fix."),
-        Sev::Bad => (BAD, "Your Mac needs attention", "One thing needs action soon. We will show you what to do."),
+        Sev::Good => (c_good(), "Your computer is healthy", "Everything we looked at is in a normal range."),
+        Sev::Note => (c_info(), "Your computer is doing fine", "A couple of small things are worth knowing about."),
+        Sev::Warn => (c_warn(), "Your computer needs a little care", "Something is outside the normal range. It is easy to fix."),
+        Sev::Bad => (c_bad(), "Your computer needs attention", "One thing needs action soon. We will show you what to do."),
     };
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -65,7 +65,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     status_icon(ui, w, 26.0);
                     ui.label(RichText::new(head).size(26.0).strong());
                 });
-                ui.label(RichText::new(sub).size(15.0).color(DIM));
+                ui.label(RichText::new(sub).size(15.0).color(c_dim()));
                 ui.add_space(S2);
                 ui.horizontal(|ui| {
                     if primary(ui, "Why is my Mac slow?").clicked() {
@@ -103,7 +103,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     };
     ui.columns(2, |cols| {
-        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your Mac's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, goto);
+        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your computer's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, goto);
         tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} is in use.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), Tab::Performance, goto);
     });
     ui.add_space(S2);
@@ -111,7 +111,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         let free = disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default();
         tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} still free on your drive.", free), Tab::Storage, goto);
         let up = s.net_rx_bps + s.net_tx_bps;
-        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), INFO, if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { format!("Downloading {}.", level::rate(s.net_rx_bps)) } else { "Hardly any internet traffic right now.".to_string() }, Tab::Network, goto);
+        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), c_info(), if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { format!("Downloading {}.", level::rate(s.net_rx_bps)) } else { "Hardly any internet traffic right now.".to_string() }, Tab::Network, goto);
     });
     ui.add_space(S3);
 
@@ -123,7 +123,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(name).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(if v / n < 1.0 { "barely working".to_string() } else { format!("about {:.0}% of your Mac", v / n) });
+                        ui.label(if v / n < 1.0 { "barely working".to_string() } else { format!("about {:.0}% of your computer", v / n) });
                     });
                 });
             }
@@ -133,7 +133,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             }
         });
         card(&mut cols[1], |ui| {
-            section(ui, Icon::System, "About this Mac");
+            section(ui, Icon::System, "About this computer");
             let hw = &c.slow.hardware;
             kv(ui, "Model", &if hw.model_name.is_empty() { s.host.clone() } else { hw.model_name.clone() });
             kv(ui, "Brain", &if hw.chip.is_empty() { s.cpu_brand.clone() } else { hw.chip.clone() });
@@ -149,7 +149,7 @@ fn metric_tile(ui: &mut Ui, icon: Icon, name: &str, big: String, sub: String, co
     card(ui, |ui| {
         section(ui, icon, name);
         ui.label(RichText::new(big).size(28.0).strong().color(col));
-        ui.label(RichText::new(sub).size(12.5).color(DIM));
+        ui.label(RichText::new(sub).size(12.5).color(c_dim()));
         ui.add_space(S1);
         sparkline(ui, data, col, max, 36.0);
         ui.add_space(S1);
@@ -172,7 +172,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 dim(ui, format!("{} checks run, {} outside normal range. Uptime {}.", c.findings.len(), att, level::duration(s.uptime)));
             });
             ui.add_space(S5);
-            stat(ui, "Health score", &format!("{} / 100", sc), if sc >= 75 { GOOD } else if sc >= 55 { WARN } else { BAD });
+            stat(ui, "Health score", &format!("{} / 100", sc), if sc >= 75 { c_good() } else if sc >= 55 { c_warn() } else { c_bad() });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.horizontal(|ui| {
                     if btn(ui, "Open Diagnostics").clicked() {
@@ -195,7 +195,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         metric_tile(&mut cols[0], Icon::Cpu, "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
         metric_tile(&mut cols[1], Icon::Memory, "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
         metric_tile(&mut cols[2], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
-        metric_tile(&mut cols[3], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), INFO, &c.hist.net_rx, mx, Tab::Network, goto);
+        metric_tile(&mut cols[3], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
     });
     ui.add_space(S3);
 
@@ -236,7 +236,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     status_icon(ui, f.sev, 16.0);
                     ui.label(RichText::new(&f.title).strong());
                 });
-                ui.add(egui::Label::new(RichText::new(&f.i).color(DIM).size(13.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(&f.i).color(c_dim()).size(13.0)).wrap());
                 ui.add_space(S1);
             }
         });
@@ -283,13 +283,13 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = S5;
-            stat(ui, "Score", &format!("{}", sc), if sc >= 75 { GOOD } else if sc >= 55 { WARN } else { BAD });
-            stat(ui, "Load 1 / 5 / 15", &format!("{:.2}  {:.2}  {:.2}", s.load.0, s.load.1, s.load.2), TEXT);
-            stat(ui, "Load / core", &format!("{:.2}", s.load.0 as f32 / ncores), if s.load.0 as f32 / ncores > 1.0 { WARN } else { TEXT });
-            stat(ui, "Processes", &s.procs.len().to_string(), TEXT);
-            stat(ui, "Threads", &s.procs.iter().map(|p| p.threads).sum::<u32>().to_string(), TEXT);
-            stat(ui, "Uptime", &level::duration(s.uptime), TEXT);
-            stat(ui, "Swap", &level::bytes(s.swap_used), TEXT);
+            stat(ui, "Score", &format!("{}", sc), if sc >= 75 { c_good() } else if sc >= 55 { c_warn() } else { c_bad() });
+            stat(ui, "Load 1 / 5 / 15", &format!("{:.2}  {:.2}  {:.2}", s.load.0, s.load.1, s.load.2), c_text());
+            stat(ui, "Load / core", &format!("{:.2}", s.load.0 as f32 / ncores), if s.load.0 as f32 / ncores > 1.0 { c_warn() } else { c_text() });
+            stat(ui, "Processes", &s.procs.len().to_string(), c_text());
+            stat(ui, "Threads", &s.procs.iter().map(|p| p.threads).sum::<u32>().to_string(), c_text());
+            stat(ui, "Uptime", &level::duration(s.uptime), c_text());
+            stat(ui, "Swap", &level::bytes(s.swap_used), c_text());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.horizontal(|ui| {
                     if btn(ui, "Diagnostics console").clicked() {
@@ -309,13 +309,13 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let nmax = History::max_of(&c.hist.net_rx, 5e4).max(History::max_of(&c.hist.net_tx, 5e4)) * 1.1;
     let win = 120;
     ui.columns(2, |cols| {
-        chart_card(&mut cols[0], Icon::Cpu, "CPU utilisation", &[Series { data: &c.hist.cpu, color: ACCENT, name: "CPU %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.cpu);
-        chart_card(&mut cols[1], Icon::Memory, "Memory in use", &[Series { data: &c.hist.mem, color: VIOLET, name: "RAM %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.mem);
+        chart_card(&mut cols[0], Icon::Cpu, "CPU utilisation", &[Series { data: &c.hist.cpu, color: c_accent(), name: "CPU %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.cpu);
+        chart_card(&mut cols[1], Icon::Memory, "Memory in use", &[Series { data: &c.hist.mem, color: c_violet(), name: "RAM %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.mem);
     });
     ui.add_space(S2);
     ui.columns(2, |cols| {
-        chart_card(&mut cols[0], Icon::Storage, "Disk I/O (sum of process counters)", &[Series { data: &c.hist.disk_r, color: INFO, name: "read" }, Series { data: &c.hist.disk_w, color: GOOD, name: "write" }], dmax, win, &|v| level::rate(v as u64), &c.hist.disk_w);
-        chart_card(&mut cols[1], Icon::Network, "Network throughput", &[Series { data: &c.hist.net_rx, color: INFO, name: "rx" }, Series { data: &c.hist.net_tx, color: GOOD, name: "tx" }], nmax, win, &|v| level::bits_rate(v as u64), &c.hist.net_rx);
+        chart_card(&mut cols[0], Icon::Storage, "Disk I/O (sum of process counters)", &[Series { data: &c.hist.disk_r, color: c_info(), name: "read" }, Series { data: &c.hist.disk_w, color: c_good(), name: "write" }], dmax, win, &|v| level::rate(v as u64), &c.hist.disk_w);
+        chart_card(&mut cols[1], Icon::Network, "Network throughput", &[Series { data: &c.hist.net_rx, color: c_info(), name: "rx" }, Series { data: &c.hist.net_tx, color: c_good(), name: "tx" }], nmax, win, &|v| level::bits_rate(v as u64), &c.hist.net_rx);
     });
     ui.add_space(S3);
 
@@ -334,7 +334,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 for (n, a, b) in rows {
                     ui.label(RichText::new(n).strong());
                     ui.label(mono(a));
-                    ui.label(mono(b).color(DIM));
+                    ui.label(mono(b).color(c_dim()));
                     ui.end_row();
                 }
             });

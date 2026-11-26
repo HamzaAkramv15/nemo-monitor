@@ -643,6 +643,9 @@ fn read_energy() -> Vec<EnergyApp> {
 // ---------- macOS readers (all return None / empty elsewhere) ----------
 
 fn read_vm_stat() -> Option<VmStat> {
+    if cfg!(target_os = "linux") {
+        return crate::linux::vm_stat();
+    }
     let out = run("vm_stat", &[])?;
     let mut v = VmStat::default();
     for (i, line) in out.lines().enumerate() {
@@ -675,6 +678,9 @@ fn read_vm_stat() -> Option<VmStat> {
 }
 
 fn read_speed_limit() -> Option<u32> {
+    if cfg!(target_os = "linux") {
+        return crate::linux::speed_limit();
+    }
     let out = run("pmset", &["-g", "therm"])?;
     for l in out.lines() {
         if let Some(r) = l.trim().strip_prefix("CPU_Speed_Limit") {
@@ -716,6 +722,9 @@ fn read_battery_now() -> (Option<Battery>, bool) {
 }
 
 fn read_battery_health(b: &mut Battery) {
+    if cfg!(target_os = "linux") {
+        return crate::linux::battery_health(b);
+    }
     let Some(out) = run("system_profiler", &["SPPowerDataType", "-json"]) else { return };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&out) else { return };
     let Some(items) = v.get("SPPowerDataType").and_then(|x| x.as_array()) else { return };
@@ -739,7 +748,7 @@ fn read_battery_health(b: &mut Battery) {
 fn read_hardware() -> Hardware {
     let mut h = Hardware::default();
     if cfg!(target_os = "linux") {
-        h.model_name = std::fs::read_to_string("/sys/devices/virtual/dmi/id/product_name").unwrap_or_default().trim().to_string();
+        crate::linux::hardware(&mut h);
         return h;
     }
     if !cfg!(target_os = "macos") {
@@ -789,6 +798,9 @@ fn read_ps() -> std::collections::HashMap<u32, PsInfo> {
 }
 
 fn read_drives() -> Vec<DriveHealth> {
+    if cfg!(target_os = "linux") {
+        return crate::linux::drives();
+    }
     let mut out = Vec::new();
     let Some(txt) = run("diskutil", &["info", "-plist", "/"]) else { return out };
     let Ok(v) = plist::Value::from_reader_xml(txt.as_bytes()) else { return out };
@@ -808,6 +820,9 @@ fn read_drives() -> Vec<DriveHealth> {
 }
 
 fn read_connections() -> Vec<Conn> {
+    if cfg!(target_os = "linux") {
+        return crate::linux::connections();
+    }
     let Some(txt) = run("lsof", &["-nP", "-i", "-F", "pcPnT"]) else { return vec![] };
     let mut out = Vec::new();
     let (mut pid, mut cmd) = (0u32, String::new());
@@ -865,7 +880,7 @@ fn read_startup() -> Vec<StartupItem> {
     if cfg!(target_os = "macos") {
         read_startup_macos()
     } else if cfg!(target_os = "linux") {
-        read_startup_linux()
+        crate::linux::startup()
     } else if cfg!(target_os = "windows") {
         read_startup_windows()
     } else {

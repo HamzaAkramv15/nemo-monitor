@@ -1,4 +1,5 @@
 mod app;
+mod linux;
 mod data;
 mod cleanup;
 mod crashes;
@@ -16,7 +17,7 @@ mod report;
 mod why;
 mod widgets;
 
-/// Headless background recorder (`TaskLens --collect`): samples the system once a minute.
+/// Headless background recorder (`Nemo Monitor --collect`): samples the system once a minute.
 fn collect_forever() -> ! {
     use std::sync::{Arc, Mutex};
     let shared: data::SharedRef = Arc::new(Mutex::new(data::Shared::default()));
@@ -41,10 +42,11 @@ fn main() -> eframe::Result {
     }
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("TaskLens")
+            .with_title("Nemo Monitor")
+            .with_app_id("nemo-monitor")
             .with_inner_size([1380.0, 860.0])
             .with_min_inner_size([980.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native("TaskLens", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    eframe::run_native("Nemo Monitor", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }

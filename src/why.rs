@@ -92,26 +92,26 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
     match cause {
         Cause::Heat => {
             let l = heat.unwrap_or(100);
-            why.headline = format!("Your Mac is too hot, so it is running at {}% speed.", l);
-            why.b = "To protect itself from heat, your Mac has slowed its processor down. Everything feels sluggish until it cools off.".into();
+            why.headline = format!("Your computer is too hot, so it is running at {}% speed.", l);
+            why.b = "To protect itself from heat, your computer has slowed its processor down. Everything feels sluggish until it cools off.".into();
             why.i = format!("The thermal governor limits the CPU to {}% of normal speed. {} is currently the heaviest program, so it is adding to the heat.", l, top_cpu_app);
             why.a = format!("pmset -g therm reports CPU_Speed_Limit = {}. kernel_task injects idle cycles to cut package power. CPU 10 s mean {:.0}%, load {:.2}/core.", l, cpu, load_ratio);
             why.evidence.push(format!("Thermal speed limit is {}% (normal is 100%)", l));
             why.evidence.push(format!("CPU averaged {:.0}% over the last 10 s", cpu));
-            why.steps = vec!["Put the Mac on a hard, flat surface and keep the vents clear.".into(), format!("Quit {} or other heavy apps for a while.", top_cpu_app), "Avoid direct sunlight; give it a few minutes to cool.".into()];
+            why.steps = vec!["Put the computer on a hard, flat surface and keep the vents clear.".into(), format!("Quit {} or other heavy apps for a while.", top_cpu_app), "Avoid direct sunlight; give it a few minutes to cool.".into()];
             why.culprit = group_lead(s, &top_cpu_app).map(|p| (p.app.clone(), p.pid));
             why.tab = Some(Tab::Performance);
         }
         Cause::Memory => {
             let (n, v) = first(&mem_top);
             why.headline = format!("Memory is almost full, and {} is holding the most ({}).", n, v);
-            why.b = "Your Mac has run short of working memory, so it is using the drive as overflow, which is much slower. That is the most likely reason it feels slow.".into();
+            why.b = "Your computer has run short of working memory, so it is using the drive as overflow, which is much slower. That is the most likely reason it feels slow.".into();
             why.i = format!("{:.0}% of RAM is in use with {:.1} GB swapped to disk. {} holds {}.", mem_pct, swap_gb, n, v);
             why.a = format!("used {} / {} ({:.1}%), compressor {}, swap {} / {}. The biggest resident group is {} at {}; page-in/out latency on the SSD is what you feel.", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total), n, v);
             why.evidence.push(format!("RAM in use: {:.0}% ({} of {})", mem_pct, bytes(s.mem_used), bytes(s.mem_total)));
             why.evidence.push(format!("Swap in use: {}", bytes(s.swap_used)));
             why.evidence.push(format!("Compressed memory: {}", bytes(compressed)));
-            why.steps = vec![format!("Quit {} (or close some of its windows or tabs).", n), "Quit other apps you are not using.".into(), "Restart the Mac if it has been on for a long time.".into()];
+            why.steps = vec![format!("Quit {} (or close some of its windows or tabs).", n), "Quit other apps you are not using.".into(), "Restart the computer if it has been on for a long time.".into()];
             why.culprit = group_lead(s, &n).map(|p| (p.app.clone(), p.pid));
             why.tab = Some(Tab::Performance);
         }
@@ -121,8 +121,8 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             if cause == Cause::BackgroundTask {
                 let title = info.as_ref().map(|i| i.title.clone()).unwrap_or(n.clone());
                 why.headline = format!("A macOS background task ({}) is using the processor. It should finish by itself.", title);
-                why.b = format!("{} is busy doing housekeeping work. This is normal and usually temporary; your Mac may feel slower until it finishes.", title);
-                why.steps = vec!["Leave the Mac on and plugged in; this kind of task finishes on its own.".into(), "If it never calms down after a few hours, restart the Mac.".into()];
+                why.b = format!("{} is busy doing housekeeping work. This is normal and usually temporary; your computer may feel slower until it finishes.", title);
+                why.steps = vec!["Leave the computer on and plugged in; this kind of task finishes on its own.".into(), "If it never calms down after a few hours, restart the computer.".into()];
             } else {
                 why.headline = format!("{} is using most of the processor ({}).", n, v);
                 why.b = format!("The app {} is working very hard and leaving little thinking power for everything else.", n);
@@ -139,7 +139,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
         }
         Cause::DiskFull => {
             why.headline = format!("The drive is almost full ({} free), which slows everything down.", bytes(free_b));
-            why.b = "When a drive is nearly full, your Mac struggles to find room for temporary files and memory overflow, so it slows down.".into();
+            why.b = "When a drive is nearly full, your computer struggles to find room for temporary files and memory overflow, so it slows down.".into();
             why.i = format!("Only {:.0}% of the drive is free ({}). macOS needs headroom for swap, caches and snapshots.", free_pct, bytes(free_b));
             why.a = format!("{} available of {} on {}. APFS needs free space for copy-on-write, local snapshots and the VM swap files.", bytes(free_b), root.map(|d| bytes(d.total)).unwrap_or_default(), root.map(|d| d.mount.clone()).unwrap_or_default());
             why.evidence.push(format!("Free space: {} ({:.1}%)", bytes(free_b), free_pct));
@@ -168,7 +168,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             why.tab = Some(Tab::Storage);
         }
         Cause::Nothing => {
-            why.headline = "Nothing unusual right now. Your Mac looks healthy.".into();
+            why.headline = "Nothing unusual right now. Your computer looks healthy.".into();
             why.b = "The processor, memory, drive and heat are all in a normal range. If something still feels slow it is probably one specific app or website.".into();
             why.i = format!("CPU {:.0}%, RAM {:.0}%, free space {:.0}%, no thermal limit. The slowness is likely inside one app (or the network).", cpu, mem_pct, free_pct);
             why.a = format!("No resource shows saturation: CPU {:.1}% (10 s), load {:.2}/core, RAM {:.1}% with swap {}, I/O {}, thermal {}. Sample the specific app (`sample <pid>`) or test the network.", cpu, load_ratio, mem_pct, bytes(s.swap_used), rate(io as u64), heat.map(|l| format!("{}%", l)).unwrap_or("none".into()));

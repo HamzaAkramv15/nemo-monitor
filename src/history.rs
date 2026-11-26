@@ -1,4 +1,4 @@
-//! Long-term memory: samples and per-app usage persisted on disk so TaskLens can answer
+//! Long-term memory: samples and per-app usage persisted on disk so Nemo Monitor can answer
 //! "what slowed my Mac down last night?" and "which app drains my battery?".
 //!
 //! Files (in the app data directory):
@@ -22,11 +22,11 @@ pub fn epoch_now() -> u64 {
 pub fn dir() -> PathBuf {
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
     let p = if cfg!(target_os = "macos") {
-        PathBuf::from(&home).join("Library/Application Support/TaskLens")
+        PathBuf::from(&home).join("Library/Application Support/Nemo Monitor")
     } else if cfg!(target_os = "windows") {
-        PathBuf::from(std::env::var("APPDATA").unwrap_or(home)).join("TaskLens")
+        PathBuf::from(std::env::var("APPDATA").unwrap_or(home)).join("Nemo Monitor")
     } else {
-        PathBuf::from(&home).join(".local/share/tasklens")
+        PathBuf::from(&home).join(".local/share/nemo-monitor")
     };
     let _ = std::fs::create_dir_all(&p);
     p
@@ -285,16 +285,38 @@ fn agent_path() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/LaunchAgents").join(format!("{}.plist", AGENT_LABEL))
 }
 
+fn unit_path() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/systemd/user/nemo-monitor-collector.service")
+}
+
+/// the systemd user service that keeps the recorder running (Linux counterpart of the LaunchAgent)
+pub fn collector_unit(exe: &str) -> String {
+    format!("[Unit]\nDescription=Nemo Monitor background recording\n\n[Service]\nExecStart=\"{exe}\" --collect\nRestart=on-failure\nNice=10\nIOSchedulingClass=idle\n\n[Install]\nWantedBy=default.target\n")
+}
+
 pub fn collector_installed() -> bool {
+    if cfg!(target_os = "linux") {
+        return unit_path().exists();
+    }
     cfg!(target_os = "macos") && agent_path().exists()
 }
 
-/// Installs a per-user LaunchAgent that runs `TaskLens --collect` at login. Opt-in only.
+/// Installs a per-user LaunchAgent that runs `Nemo Monitor --collect` at login. Opt-in only.
 pub fn install_collector() -> Result<String, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("Background recording is only available on macOS for now.".into());
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if cfg!(target_os = "linux") {
+        let path = unit_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(&path, collector_unit(&exe.display().to_string())).map_err(|e| e.to_string())?;
+        let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
+        let o = Command::new("systemctl").args(["--user", "enable", "--now", "nemo-monitor-collector.service"]).output().map_err(|e| e.to_string())?;
+        return if o.status.success() { Ok("Background recording is on. It starts at login and uses very little CPU.".into()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) };
+    }
+    if !cfg!(target_os = "macos") {
+        return Err("Background recording is not available on this system.".into());
+    }
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -322,9 +344,25 @@ pub fn install_collector() -> Result<String, String> {
 }
 
 pub fn uninstall_collector() -> Result<String, String> {
+    if cfg!(target_os = "linux") {
+        let _ = Command::new("systemctl").args(["--user", "disable", "--now", "nemo-monitor-collector.service"]).output();
+        let _ = std::fs::remove_file(unit_path());
+        let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
+        let _ = std::fs::remove_file(collector_lock());
+        return Ok("Background recording is off.".into());
+    }
     let uid = Command::new("id").arg("-u").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let _ = Command::new("launchctl").args(["bootout", &format!("gui/{}/{}", uid, AGENT_LABEL)]).output();
     let _ = std::fs::remove_file(agent_path());
     let _ = std::fs::remove_file(collector_lock());
     Ok("Background recording is off.".into())
+}
+
+#[cfg(test)]
+mod unit_tests {
+    #[test]
+    fn the_service_unit_runs_the_collector() {
+        let u = super::collector_unit("/opt/nm/nemo-monitor");
+        assert!(u.contains("ExecStart=\"/opt/nm/nemo-monitor\" --collect") && u.contains("WantedBy=default.target"));
+    }
 }

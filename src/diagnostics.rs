@@ -195,9 +195,9 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         _ => format!("Working hard, mostly because of {}.", top),
     };
     c.b = match sev {
-        Sev::Good => "Your Mac has plenty of spare thinking power. Nothing is slowing it down.".into(),
-        Sev::Warn => format!("Your Mac is working fairly hard right now, mostly because of {}. That's fine for short jobs like exporting a video.", top),
-        _ => format!("Your Mac has been working flat out for the last half minute, mostly because of {}. Everything may feel slow and the battery drains fast.", top),
+        Sev::Good => "Your computer has plenty of spare thinking power. Nothing is slowing it down.".into(),
+        Sev::Warn => format!("Your computer is working fairly hard right now, mostly because of {}. That's fine for short jobs like exporting a video.", top),
+        _ => format!("Your computer has been working flat out for the last half minute, mostly because of {}. Everything may feel slow and the battery drains fast.", top),
     };
     c.i = format!("CPU use averaged {:.0}% over the last 30 s ({:.0}% over 5 min, peak {:.0}%). Anything under {:.0}% is normal; sustained use above {:.0}% means a program is monopolising the cores.", cpu30, cpu300, cpu_peak, th.cpu_warn, th.cpu_bad);
     c.a = format!("Mean utilisation over {} logical cores: 30 s = {:.1}%, 5 min = {:.1}%, max = {:.1}%. Load average (runnable tasks) {:.2}/{:.2}/{:.2}. Process CPU% is measured per core (100% = one core), so total demand can exceed 100. Profile a culprit with `sample <pid> 5` or Instruments > Time Profiler.", s.cores.len(), cpu30, cpu300, cpu_peak, s.load.0, s.load.1, s.load.2);
@@ -249,12 +249,12 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = match sev { Sev::Good => "Plenty of room.".into(), Sev::Warn => "Getting full, usually fine.".into(), _ => "Almost full - may feel slow.".into() };
     c.b = match sev {
         Sev::Good => "There is plenty of free working space.".into(),
-        Sev::Warn => "Your Mac is using a lot of its memory. macOS fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
-        _ => format!("Your Mac's working memory is almost full, so it has started using the drive as extra space, which is much slower. The biggest user is {}.", top_mem),
+        Sev::Warn => "Your computer is using a lot of its memory. macOS fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
+        _ => format!("Your computer's working memory is almost full, so it has started using the drive as extra space, which is much slower. The biggest user is {}.", top_mem),
     };
     c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on macOS because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
     c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it overstates pressure compared with Activity Monitor's memory-pressure graph. Genuine pressure = compressor growth followed by swapouts (`vm_stat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the Mac may need more memory for your workload.".into()] };
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the computer may need more memory for your workload.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
     c = c.ev("RAM in use", format!("{} ({:.1}%)", bytes(s.mem_used), mem_pct), &format!("< {:.0}%", th.mem_warn), "sysinfo (total - available)")
         .ev("Compressed memory", bytes(compressed), "-", "vm_stat")
@@ -269,7 +269,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     let sev = if swap_gb >= th.swap_bad_gb { Sev::Bad } else if swap_gb >= th.swap_warn_gb { Sev::Warn } else { Sev::Good };
     let mut c = Check::new("swap", Cat::Memory, sev, match sev { Sev::Good => "Little or no swapping", _ => "The Mac is swapping memory to the drive" });
     c.short = if sev == Sev::Good { "Not using the drive as memory.".into() } else { "Using the drive as extra memory.".into() };
-    c.b = if sev == Sev::Good { "Your Mac is not using the drive as emergency memory.".into() } else { "Your Mac is using part of the drive as overflow memory. That works, but it is slower and wears the drive a little.".into() };
+    c.b = if sev == Sev::Good { "Your computer is not using the drive as emergency memory.".into() } else { "Your computer is using part of the drive as overflow memory. That works, but it is slower and wears the drive a little.".into() };
     c.i = format!("Swap in use: {} (warning from {:.1} GB). Swap is drive space used when RAM runs out.", bytes(s.swap_used), th.swap_warn_gb);
     c.a = format!("vm.swapusage: {} used of {} (dynamic swapfiles under /System/Volumes/VM). Swap occupancy alone is not pressure: macOS may park cold pages there early. Watch the swapout counter rate instead.", bytes(s.swap_used), bytes(s.swap_total));
     c = c.ev("Swap used", bytes(s.swap_used), &format!("< {:.1} GB", th.swap_warn_gb), "sysinfo / sysctl vm.swapusage")
@@ -277,7 +277,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.measured = bytes(s.swap_used);
     c.normal = format!("below {:.1} GB", th.swap_warn_gb);
     c.bar = Some((swap_gb / (th.swap_bad_gb * 1.5), th.swap_warn_gb / (th.swap_bad_gb * 1.5), th.swap_bad_gb / (th.swap_bad_gb * 1.5)));
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit heavy apps and restart the Mac to clear swap.".into()] };
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit heavy apps and restart the computer to clear swap.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
     out.push(c);
 
@@ -289,7 +289,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         let mut c = Check::new("space", Cat::Storage, sev, match sev { Sev::Bad => "The drive is almost full", Sev::Warn => "Free space is getting low", _ => "Plenty of free storage" });
         c.short = format!("{} free.", crate::level::bytes_words(d.avail));
         c.b = match sev {
-            Sev::Bad => format!("Only {} is left. A drive this full makes the Mac slow and can make updates fail.", bytes(d.avail)),
+            Sev::Bad => format!("Only {} is left. A drive this full makes the computer slow and can make updates fail.", bytes(d.avail)),
             Sev::Warn => format!("{} is free. Plan to clear some space soon.", bytes(d.avail)),
             _ => format!("{} is free, which is comfortable.", bytes(d.avail)),
         };
@@ -368,7 +368,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     } else {
         let mut c = Check::new("battery", Cat::Power, Sev::Good, "No battery to check");
         c.short = "Always plugged in.".into();
-        c.b = "This Mac has no battery, so there is nothing to wear out.".into();
+        c.b = "This computer has no battery, so there is nothing to wear out.".into();
         c.i = "No internal battery detected.".into();
         c.a = "pmset -g batt reports no InternalBattery.".into();
         out.push(c);
@@ -378,10 +378,10 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
             let sev = if l < 100 { Sev::Warn } else { Sev::Good };
             let mut c = Check::new("thermal", Cat::Power, sev, if l < 100 { "The Mac is slowing itself to cool off" } else { "No heat slowdown" });
             c.short = if l < 100 { format!("Running at {}% speed.", l) } else { "Cool enough for full speed.".into() };
-            c.b = if l < 100 { format!("Your Mac is running at only {}% of its speed because it is too hot.", l) } else { "Your Mac is cool enough to run at full speed.".into() };
+            c.b = if l < 100 { format!("Your computer is running at only {}% of its speed because it is too hot.", l) } else { "Your computer is cool enough to run at full speed.".into() };
             c.i = format!("Thermal CPU speed limit: {}% of normal.", l);
             c.a = format!("pmset -g therm: CPU_Speed_Limit = {}. When the limit is below 100, the kernel (kernel_task) injects idle time to cut power. Per-sensor temperatures require powermetrics (root).", l);
-            c.steps = if l < 100 { vec!["Put the Mac on a hard, flat surface or in the shade.".into(), "Close heavy apps.".into(), "Check for blocked vents.".into()] } else { vec![] };
+            c.steps = if l < 100 { vec!["Put the computer on a hard, flat surface or in the shade.".into(), "Close heavy apps.".into(), "Check for blocked vents.".into()] } else { vec![] };
             c.tab = if l < 100 { Some(Tab::Performance) } else { None };
             c = c.ev("CPU speed limit", format!("{}%", l), "100%", "pmset -g therm");
             c.measured = format!("{}% speed", l);
@@ -397,7 +397,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     let sev = if active.is_empty() { Sev::Warn } else { Sev::Good };
     let mut c = Check::new("link", Cat::Network, sev, if active.is_empty() { "No network connection" } else { "Network is connected" });
     c.short = if active.is_empty() { "Not connected.".into() } else { "Connected.".into() };
-    c.b = if active.is_empty() { "Your Mac doesn't seem to be connected to Wi-Fi or a cable right now.".into() } else { "You are connected to a network.".into() };
+    c.b = if active.is_empty() { "Your computer doesn't seem to be connected to Wi-Fi or a cable right now.".into() } else { "You are connected to a network.".into() };
     c.i = format!("{} active interface(s): {}.", active.len(), active.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "));
     c.a = format!("Interfaces with addresses: {}. Excludes loopback. Traffic now: rx {} tx {}.", active.iter().map(|n| format!("{} {}", n.name, n.ips.first().cloned().unwrap_or_default())).collect::<Vec<_>>().join("; "), rate(s.net_rx_bps), rate(s.net_tx_bps));
     c.steps = if active.is_empty() { vec!["Click the Wi-Fi icon in the menu bar and join a network.".into()] } else { vec![] };
@@ -454,9 +454,9 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         let mut c = Check::new("crashes", Cat::System, sev, match sev { Sev::Good => "No recent crashes", Sev::Note => "Some apps crashed recently", _ => "The system crashed recently" });
         c.short = match sev { Sev::Good => "Stable this week.".into(), _ => format!("{} crash report(s) this week.", recent.len()) };
         c.b = match sev {
-            Sev::Good => "Nothing has crashed in the last week. Your Mac has been stable.".into(),
+            Sev::Good => "Nothing has crashed in the last week. Your computer has been stable.".into(),
             Sev::Note => "A few apps crashed or were closed by macOS in the last week. One-off crashes are normal; a pattern points at one app.".into(),
-            _ => "Your Mac restarted because of a serious problem in the last week. The History tab explains what failed.".into(),
+            _ => "Your computer restarted because of a serious problem in the last week. The History tab explains what failed.".into(),
         };
         c.i = format!("Last 7 days: {} kernel panic(s), {} memory kill(s), {} app crash(es).", panics, jets, apps);
         c.a = format!("DiagnosticReports (.ips) in the last 7 days: bug_type 210 (panic) = {}, 298 (jetsam) = {}, 309 (app crash) = {}. Last shutdown: {}.", panics, jets, apps, if slow.shutdown.plain.is_empty() { "unknown" } else { &slow.shutdown.plain });
@@ -481,7 +481,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     let sev = if s.uptime > 14 * 86400 { Sev::Note } else { Sev::Good };
     let mut c = Check::new("uptime", Cat::System, sev, if sev == Sev::Good { "Restarted recently" } else { "It has been a while since the last restart" });
     c.short = format!("On for {}.", duration_words(s.uptime));
-    c.b = if sev == Sev::Good { format!("Your Mac has been on for {}. That is healthy.", duration_words(s.uptime)) } else { format!("Your Mac has been on for {}. A restart now and then clears small glitches and applies updates.", duration_words(s.uptime)) };
+    c.b = if sev == Sev::Good { format!("Your computer has been on for {}. That is healthy.", duration_words(s.uptime)) } else { format!("Your computer has been on for {}. A restart now and then clears small glitches and applies updates.", duration_words(s.uptime)) };
     c.i = format!("Uptime is {}. Pending OS updates and slow memory leaks accumulate over long uptimes.", duration_words(s.uptime));
     c.a = format!("Uptime {} s (boot at epoch {}). Kernel {}.", s.uptime, s.boot_time, s.kernel);
     c.steps = if sev == Sev::Good { vec![] } else { vec!["Save your work and choose Apple menu > Restart.".into()] };
@@ -507,7 +507,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     let sev = if third > 40 { Sev::Note } else { Sev::Good };
     let mut c = Check::new("startup", Cat::System, sev, if sev == Sev::Good { "Startup list is tidy" } else { "A lot of third-party startup items" });
     c.short = format!("{} extra helper(s).", third);
-    c.b = if sev == Sev::Good { "Only a handful of non-Apple helpers start with your Mac.".into() } else { format!("{} things from non-Apple software start with your Mac. Too many can slow down startup.", third) };
+    c.b = if sev == Sev::Good { "Only a handful of non-Apple helpers start with your computer.".into() } else { format!("{} things from non-Apple software start with your computer. Too many can slow down startup.", third) };
     c.i = format!("{} third-party launch agents and daemons are installed.", third);
     c.a = format!("{} non-Apple plists across ~/Library/LaunchAgents, /Library/LaunchAgents and /Library/LaunchDaemons (Login Items in System Settings are separate).", third);
     c = c.ev("Third-party launchd jobs", third.to_string(), "< 40", "plist scan");

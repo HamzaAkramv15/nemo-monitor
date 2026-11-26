@@ -153,17 +153,17 @@ impl App {
         egui::SidePanel::left("nav")
             .exact_width(216.0)
             .resizable(false)
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::same(14)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin::same(14)).stroke(Stroke::new(1.0_f32, c_border())))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-                    ui.painter().rect_filled(r, CornerRadius::same(8), ACCENT.linear_multiply(0.2));
-                    ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
-                    icons::square(ui.painter(), r.center(), 20.0, Icon::Diagnostics, ACCENT);
+                    ui.painter().rect_filled(r, CornerRadius::same(8), c_accent().linear_multiply(0.2));
+                    ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0_f32, c_accent()), egui::StrokeKind::Inside);
+                    icons::square(ui.painter(), r.center(), 20.0, Icon::Diagnostics, c_accent());
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new("TaskLens").size(18.0).strong());
-                        ui.label(RichText::new("explains your computer").size(11.0).color(DIM));
+                        ui.label(RichText::new("Nemo Monitor").size(18.0).strong());
+                        ui.label(RichText::new("explains your computer").size(11.0).color(c_dim()));
                     });
                 });
                 ui.add_space(S5);
@@ -171,19 +171,19 @@ impl App {
                     let sel = self.tab == t;
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
                     if sel {
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), ACCENT.gamma_multiply(0.16));
-                        ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, 20.0)), CornerRadius::same(2), ACCENT);
+                        ui.painter().rect_filled(rect, CornerRadius::same(8), c_accent().gamma_multiply(0.16));
+                        ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, 20.0)), CornerRadius::same(2), c_accent());
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), CARD);
+                        ui.painter().rect_filled(rect, CornerRadius::same(8), c_card());
                     }
-                    let col = if sel { TEXT } else { DIM };
-                    icons::square(ui.painter(), rect.left_center() + vec2(22.0, 0.0), 18.0, tab_icon(t), if sel { ACCENT } else { DIM });
+                    let col = if sel { c_text() } else { c_dim() };
+                    icons::square(ui.painter(), rect.left_center() + vec2(22.0, 0.0), 18.0, tab_icon(t), if sel { c_accent() } else { c_dim() });
                     ui.painter().text(rect.left_center() + vec2(42.0, 0.0), Align2::LEFT_CENTER, t.name(), FontId::proportional(14.0), col);
                     if t == Tab::Diagnostics && attention > 0 {
                         let c = rect.right_center() - vec2(18.0, 0.0);
-                        let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { BAD } else { WARN };
+                        let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { c_bad() } else { c_warn() };
                         ui.painter().circle_filled(c, 9.0, worst);
-                        ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.5), egui::Color32::from_rgb(0x0B, 0x12, 0x22));
+                        ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.5), c_on_accent());
                     }
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t.name()));
                     if resp.clicked() {
@@ -192,22 +192,22 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.add_space(S1);
-                    ui.label(RichText::new("Live data from this computer.\nNothing leaves it.").size(11.5).color(FAINT));
+                    ui.label(RichText::new("Live data from this computer.\nNothing leaves it.").size(11.5).color(c_faint()));
                     ui.add_space(S1);
-                    ui.label(RichText::new("Shortcuts: 1 2 3 switch level").size(11.5).color(FAINT));
+                    ui.label(RichText::new("Shortcuts: 1 2 3 switch level").size(11.5).color(c_faint()));
                 });
             });
     }
 
     fn header(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top")
-            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 22, top: 14, bottom: 8 }))
+            .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 22, right: 22, top: 14, bottom: 8 }))
             .show(ctx, |ui| {
                 ui.label(RichText::new(self.tab.name()).size(26.0).strong());
-                ui.label(RichText::new(self.tab.blurb()).color(DIM));
+                ui.label(RichText::new(self.tab.blurb()).color(c_dim()));
                 ui.add_space(S2);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("View as").color(DIM));
+                    ui.label(RichText::new("View as").color(c_dim()));
                     let labels: Vec<&str> = Level::ALL.iter().map(|l| l.name()).collect();
                     let cur = Level::ALL.iter().position(|l| *l == self.level).unwrap_or(0);
                     if let Some(i) = chips(ui, &labels, cur, level_color(self.level)) {
@@ -221,22 +221,22 @@ impl App {
     fn status_bar(&mut self, ctx: &egui::Context) {
         let Some(s) = &self.snap else { return };
         egui::TopBottomPanel::bottom("status")
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin { left: 22, right: 22, top: 5, bottom: 5 }).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin { left: 22, right: 22, top: 5, bottom: 5 }).stroke(Stroke::new(1.0_f32, c_border())))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = S4;
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.0, GOOD);
-                    ui.label(RichText::new("Live").size(12.0).color(DIM));
+                    ui.painter().circle_filled(r.center(), 4.0, c_good());
+                    ui.label(RichText::new("Live").size(12.0).color(c_dim()));
                     let mp = s.mem_used as f32 * 100.0 / s.mem_total.max(1) as f32;
-                    ui.label(RichText::new(format!("CPU {:.0}%", s.cpu_total)).size(12.0).color(DIM));
-                    ui.label(RichText::new(format!("RAM {:.0}%", mp)).size(12.0).color(DIM));
+                    ui.label(RichText::new(format!("CPU {:.0}%", s.cpu_total)).size(12.0).color(c_dim()));
+                    ui.label(RichText::new(format!("RAM {:.0}%", mp)).size(12.0).color(c_dim()));
                     if self.level != Level::Beginner {
-                        ui.label(RichText::new(format!("Disk r {} w {}", level::rate(s.disk_read_bps), level::rate(s.disk_write_bps))).size(12.0).color(DIM));
-                        ui.label(RichText::new(format!("Net down {} up {}", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps))).size(12.0).color(DIM));
+                        ui.label(RichText::new(format!("Disk r {} w {}", level::rate(s.disk_read_bps), level::rate(s.disk_write_bps))).size(12.0).color(c_dim()));
+                        ui.label(RichText::new(format!("Net down {} up {}", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps))).size(12.0).color(c_dim()));
                     }
                     if self.level == Level::Advanced {
-                        ui.label(RichText::new(format!("load {:.2}  procs {}  samples {}", s.load.0, s.procs.len(), self.hist.cpu.len())).size(12.0).color(DIM));
+                        ui.label(RichText::new(format!("load {:.2}  procs {}  samples {}", s.load.0, s.procs.len(), self.hist.cpu.len())).size(12.0).color(c_dim()));
                     }
                 });
             });
@@ -299,7 +299,7 @@ impl eframe::App for App {
 
         let mut goto: ui::Goto = None;
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 22, top: 6, bottom: 12 }))
+            .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 22, right: 22, top: 6, bottom: 12 }))
             .show(ctx, |ui| {
                 let Some(snap) = self.snap.as_ref() else {
                     ui.add_space(80.0);
@@ -373,8 +373,8 @@ impl App {
                 };
                 let stamp = history::stamp(history::epoch_now()).replace(' ', "-").replace(':', "");
                 let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-                let path = std::env::var("TASKLENS_REPORT_PATH").unwrap_or_else(|_| format!("{}/Downloads/TaskLens-report-{}.html", home, stamp));
-                let dev = std::env::var("TASKLENS_REPORT_PATH").is_ok();
+                let path = std::env::var("NEMO_MONITOR_REPORT_PATH").unwrap_or_else(|_| format!("{}/Downloads/Nemo Monitor-report-{}.html", home, stamp));
+                let dev = std::env::var("NEMO_MONITOR_REPORT_PATH").is_ok();
                 match std::fs::write(&path, html) {
                     Ok(_) if dev => self.say("Report written (dev)", true),
                     Ok(_) => {
@@ -400,11 +400,11 @@ impl App {
             return;
         }
         egui::Area::new(egui::Id::new("toast")).anchor(Align2::RIGHT_BOTTOM, [-24.0, -44.0]).order(egui::Order::Foreground).show(ctx, |ui| {
-            Frame::new().fill(RAISED).stroke(Stroke::new(1.5_f32, if ok { GOOD } else { BAD })).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
+            Frame::new().fill(c_raised()).stroke(Stroke::new(1.5_f32, if ok { c_good() } else { c_bad() })).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
                 ui.set_max_width(420.0);
                 ui.horizontal(|ui| {
                     status_icon(ui, if ok { Sev::Good } else { Sev::Bad }, 18.0);
-                    ui.add(egui::Label::new(RichText::new(m).color(TEXT)).wrap());
+                    ui.add(egui::Label::new(RichText::new(m).color(c_text())).wrap());
                 });
             });
         });
@@ -430,11 +430,11 @@ impl App {
                 });
                 ui.add_space(S1);
                 ui.horizontal(|ui| {
-                    pill(ui, &format!("{} confidence", w.confidence), match w.confidence { "High" => GOOD, "Medium" => WARN, _ => DIM });
+                    pill(ui, &format!("{} confidence", w.confidence), match w.confidence { "High" => c_good(), "Medium" => c_warn(), _ => c_dim() });
                     pill(ui, level.name(), level_color(level));
                 });
                 ui.add_space(S2);
-                ui.add(egui::Label::new(RichText::new(level.pick(&w.b, &w.i, &w.a)).size(14.5).color(egui::Color32::from_rgb(0xD5, 0xDD, 0xEA))).wrap());
+                ui.add(egui::Label::new(RichText::new(level.pick(&w.b, &w.i, &w.a)).size(14.5).color(c_text())).wrap());
                 if level != Level::Beginner && !w.evidence.is_empty() {
                     ui.add_space(S2);
                     small_caps(ui, "Evidence");
@@ -450,11 +450,11 @@ impl App {
                     }
                 }
                 ui.add_space(S2);
-                egui::CollapsingHeader::new(RichText::new("What else we checked").color(DIM)).default_open(level != Level::Beginner).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new("What else we checked").color(c_dim())).default_open(level != Level::Beginner).show(ui, |ui| {
                     for (t, ok) in &w.ruled_out {
                         ui.horizontal(|ui| {
                             status_icon(ui, if *ok { Sev::Good } else { Sev::Warn }, 15.0);
-                            ui.label(RichText::new(t).color(if *ok { DIM } else { TEXT }));
+                            ui.label(RichText::new(t).color(if *ok { c_dim() } else { c_text() }));
                         });
                     }
                 });

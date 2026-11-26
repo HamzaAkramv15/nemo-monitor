@@ -213,6 +213,9 @@ fn parse_diag(path: &Path, name: &str, epoch: u64) -> Option<CrashReport> {
 
 /// Newest-first list of reports from the last 30 days.
 pub fn scan_reports() -> Vec<CrashReport> {
+    if cfg!(target_os = "linux") {
+        return crate::linux::crashes();
+    }
     let cutoff = epoch_now().saturating_sub(30 * 86400);
     let mut files: Vec<(PathBuf, u64)> = Vec::new();
     for d in report_dirs() {
@@ -249,7 +252,7 @@ pub fn scan_reports() -> Vec<CrashReport> {
 fn shutdown_plain(code: i32) -> String {
     match code {
         5 => "The last shutdown was normal (you chose Shut Down or Restart).".into(),
-        3 => "The last shutdown was forced: the power button was held down, or the Mac froze and was force-restarted.".into(),
+        3 => "The last shutdown was forced: the power button was held down, or the computer froze and was force-restarted.".into(),
         0 => "The last shutdown was an unexpected loss of power (the battery ran flat or power was cut).".into(),
         -60 => "The last shutdown ended abnormally (startup disk problem).".into(),
         -61 => "The last shutdown was caused by a process that stopped responding (watchdog).".into(),
@@ -266,11 +269,14 @@ fn shutdown_plain(code: i32) -> String {
 /// Reads macOS's "Previous shutdown cause" message from the first minutes after boot.
 /// Only possible while those log lines still exist (recent boots).
 pub fn read_shutdown(uptime: u64, boot_time: u64) -> ShutdownInfo {
+    if cfg!(target_os = "linux") {
+        return crate::linux::shutdown();
+    }
     if !cfg!(target_os = "macos") || boot_time == 0 {
         return ShutdownInfo { code: None, plain: "Shutdown cause is only available on macOS.".into(), checked: true };
     }
     if uptime > 6 * 86400 {
-        return ShutdownInfo { code: None, plain: "This Mac was last restarted too long ago for the system log to still hold the shutdown cause.".into(), checked: true };
+        return ShutdownInfo { code: None, plain: "This computer was last restarted too long ago for the system log to still hold the shutdown cause.".into(), checked: true };
     }
     let fmt = |t: u64| -> String { Command::new("date").args(["-r", &t.to_string(), "+%Y-%m-%d %H:%M:%S"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() };
     let (a, b) = (fmt(boot_time.saturating_sub(120)), fmt(boot_time + 900));
