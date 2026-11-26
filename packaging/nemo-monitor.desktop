@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nemo Monitor
+GenericName=System monitor
+Comment=A system monitor that explains itself
+Exec=nemo-monitor
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;Monitor;
+Keywords=processes;cpu;memory;task manager;
+StartupWMClass=nemo-monitor
