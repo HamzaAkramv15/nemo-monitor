@@ -299,7 +299,7 @@ fn net_apps_card(ui: &mut Ui, c: &Ctx) {
         section(ui, Icon::Network, level.pick("Which apps are using the internet?", "Internet use by app", "Per-process network bytes (nettop)"));
         let live = &c.slow.net_apps;
         if live.is_empty() {
-            dim(ui, if cfg!(target_os = "macos") { "No app is moving much data right now." } else { "Per-app network use is available on macOS only for now." });
+            dim(ui, if cfg!(target_os = "macos") { "No app is moving much data right now." } else { "Speeds per app are not measured on Linux yet; the list further down shows which apps have connections open." });
         }
         let mx = live.iter().map(|a| a.rx_bps + a.tx_bps).max().unwrap_or(1).max(1);
         for a in live.iter().take(if level == Level::Beginner { 5 } else { 8 }) {
