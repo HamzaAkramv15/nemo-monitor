@@ -19,6 +19,7 @@ use crate::widgets::*;
 
 pub struct App {
     shared: SharedRef,
+    style_stamp: Vec<Option<std::time::SystemTime>>,
     seen_seq: u64,
     seen_slow: u64,
     snap: Option<Snapshot>,
@@ -100,6 +101,7 @@ impl App {
             usage: UsageStore::load(),
             why: None,
             toast: None,
+            style_stamp: style_stamp(),
             shot: std::env::var("NEMO_MONITOR_SHOT").ok().map(|p| (p, std::time::Instant::now(), false)),
         }
     }
@@ -290,8 +292,23 @@ impl App {
     }
 }
 
+/// modification times of the style files every Nemo app reads (style.json and the per-module one)
+fn style_stamp() -> Vec<Option<std::time::SystemTime>> {
+    [nemo_px::paths::style_file(), nemo_px::paths::style_app_file("monitor")].iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect()
+}
+
 impl eframe::App for App {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Rgba::TRANSPARENT.to_array()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // the desktop's colours, corners or glass changed (settings → colour): read them again without a restart
+        let stamp = style_stamp();
+        if stamp != self.style_stamp {
+            self.style_stamp = stamp;
+            crate::theme::apply(ctx);
+        }
         self.pull();
         ctx.request_repaint_after(Duration::from_millis(500));
         self.screenshot(ctx);

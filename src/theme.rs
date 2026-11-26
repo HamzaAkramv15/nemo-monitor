@@ -32,6 +32,8 @@ struct Palette {
     violet: Color32,
     on_accent: Color32,
     shade: Color32,
+    /// how opaque the big surfaces are (the style's glass, never below 0.86: text stays readable on any wallpaper)
+    glass: f32,
     light: bool,
     /// corner radius in points: 0 for square and notched corners, the theme's own for rounded
     radius: u8,
@@ -66,6 +68,7 @@ fn palette_from(look: &nemo_px::look::Look) -> Palette {
         violet: readable(rgb(t.red.alpha(1.0)), rgb(t.bg.alpha(1.0)), rgb(t.text.alpha(1.0))),
         on_accent: rgb(t.on_accent.alpha(1.0)),
         shade: Color32::from_rgba_unmultiplied((t.shade.0 >> 16) as u8, (t.shade.0 >> 8) as u8, t.shade.0 as u8, (t.shade.0 >> 24) as u8),
+        glass: t.glass.max(0.86).min(1.0),
         light: t.light,
         radius: match nemo_px::style::current().corners {
             nemo_px::style::Corners::Round => nemo_px::style::current().radius.min(10),
@@ -99,7 +102,7 @@ macro_rules! role {
         $( #[inline] pub fn $name() -> Color32 { pal().$field } )*
     };
 }
-role!(c_bg => bg, c_sidebar => sidebar, c_card => card, c_inset => inset, c_raised => raised, c_border => border, c_btn => btn, c_btn_hover => btn_hover,
+role!(c_card => card, c_inset => inset, c_raised => raised, c_border => border, c_btn => btn, c_btn_hover => btn_hover,
       c_btn_border => btn_border, c_text => text, c_dim => dim, c_faint => faint, c_accent => accent, c_good => good, c_warn => warn, c_bad => bad, c_info => info, c_violet => violet, c_on_accent => on_accent, c_shade => shade);
 pub fn c_card2() -> Color32 {
     c_raised()
@@ -272,4 +275,14 @@ mod tests {
         let bright = Color32::from_rgb(0xb0, 0xa0, 0xff);
         assert_eq!(readable(bright, bg, text), bright, "an accent that reads already stays as it is");
     }
+}
+
+/// the window background and the side panels: the palette colour at the style's glass opacity, so the compositor's blur shows through
+pub fn c_bg() -> Color32 {
+    let p = pal();
+    p.bg.gamma_multiply(p.glass)
+}
+pub fn c_sidebar() -> Color32 {
+    let p = pal();
+    p.sidebar.gamma_multiply(p.glass)
 }

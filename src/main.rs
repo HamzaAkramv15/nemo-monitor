@@ -45,6 +45,7 @@ fn main() -> eframe::Result {
             .with_title("Nemo Monitor")
             .with_app_id("nemo-monitor")
             .with_decorations(false)
+            .with_transparent(true)
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([760.0, 520.0]),
         ..Default::default()
