@@ -1,5 +1,5 @@
 //! Long-term memory: samples and per-app usage persisted on disk so Nemo Monitor can answer
-//! "what slowed my Mac down last night?" and "which app drains my battery?".
+//! "what slowed my computer down last night?" and "which app drains my battery?".
 //!
 //! Files (in the app data directory):
 //!   samples.csv  one row per minute (system-wide numbers + the top CPU / memory app)

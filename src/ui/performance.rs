@@ -224,7 +224,7 @@ fn power(ui: &mut Ui, c: &Ctx) {
                         }
                         if level != Level::Beginner {
                             if let Some(cy) = b.cycles {
-                                kv_help(ui, "Charge cycles", &cy.to_string(), "One cycle = using 100% of the battery's capacity (not necessarily at once). Most Mac batteries are rated for 1000.");
+                                kv_help(ui, "Charge cycles", &cy.to_string(), "One cycle = using 100% of the battery's capacity (not necessarily at once). Most laptop batteries are rated for 1000.");
                             }
                             if !b.condition.is_empty() {
                                 kv(ui, "Condition", &b.condition);
@@ -258,7 +258,7 @@ fn power(ui: &mut Ui, c: &Ctx) {
         }
         ui.add_space(6.0);
         dim(ui, level.pick(
-            "A hot Mac usually means a heavy app is running. Check the Processes tab.",
+            "A hot computer usually means a heavy app is running. Check the Processes tab.",
             "Sustained load, blocked vents or a hot room raise temperature. See which processes use the CPU.",
             "Correlate CPU history with throttle events; kernel_task CPU residency rises as the thermal governor injects idle.",
         ));

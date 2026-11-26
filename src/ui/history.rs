@@ -275,7 +275,7 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
 
 fn slow_moments(ui: &mut Ui, level: Level, st: &HistoryState) {
     card(ui, |ui| {
-        section(ui, Icon::Warn, level.pick("When did my Mac feel slow?", "Slow moments", "Slow episodes (CPU >= 85%, RAM >= 92%, swap > 3 GB or thermal limit)"));
+        section(ui, Icon::Warn, level.pick("When did my computer feel slow?", "Slow moments", "Slow episodes (CPU >= 85%, RAM >= 92%, swap > 3 GB or thermal limit)"));
         if st.episodes.is_empty() {
             ui.horizontal(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Good, 18.0);

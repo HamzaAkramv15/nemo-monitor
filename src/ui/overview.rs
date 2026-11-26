@@ -68,7 +68,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 ui.label(RichText::new(sub).size(15.0).color(c_dim()));
                 ui.add_space(S2);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Why is my Mac slow?").clicked() {
+                    if primary(ui, "Why is my computer slow?").clicked() {
                         crate::ui::request(ui.ctx(), crate::ui::Req::Why);
                     }
                     if btn(ui, "Open the full check-up").clicked() {
@@ -178,7 +178,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     if btn(ui, "Open Diagnostics").clicked() {
                         *goto = Some(Tab::Diagnostics);
                     }
-                    if primary(ui, "Why is my Mac slow?").clicked() {
+                    if primary(ui, "Why is my computer slow?").clicked() {
                         crate::ui::request(ui.ctx(), crate::ui::Req::Why);
                     }
                 });
@@ -295,7 +295,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     if btn(ui, "Diagnostics console").clicked() {
                         *goto = Some(Tab::Diagnostics);
                     }
-                    if primary(ui, "Why is my Mac slow?").clicked() {
+                    if primary(ui, "Why is my computer slow?").clicked() {
                         crate::ui::request(ui.ctx(), crate::ui::Req::Why);
                     }
                 });

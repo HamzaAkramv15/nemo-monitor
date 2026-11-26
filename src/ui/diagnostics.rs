@@ -86,7 +86,7 @@ fn actions(ui: &mut Ui, _c: &Ctx, _st: &mut DiagState) {
     if btn(ui, "Copy summary").on_hover_text("Copies a tidy plain-text version you can paste into an email or support ticket").clicked() {
         super::request(ui.ctx(), super::Req::ReportCopy);
     }
-    if btn(ui, "Why is my Mac slow?").clicked() {
+    if btn(ui, "Why is my computer slow?").clicked() {
         super::request(ui.ctx(), super::Req::Why);
     }
 }

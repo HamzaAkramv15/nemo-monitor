@@ -73,7 +73,7 @@ fn explain_panic(s: &str) -> (String, String) {
         return ("Watchdog timeout".into(), "A critical part of the system stopped responding, so the watchdog forced a restart.".into());
     }
     if l.contains("thermal") || l.contains("overtemp") || l.contains("temperature") {
-        return ("Overheating".into(), "The Mac shut itself down to protect the hardware from overheating.".into());
+        return ("Overheating".into(), "The computer shut itself down to protect the hardware from overheating.".into());
     }
     if l.contains("kernel data abort") || l.contains("kernel instruction fetch abort") || l.contains("kernel trap") {
         return ("Kernel fault".into(), "The core of macOS hit an invalid memory access. Usually caused by a faulty driver or, more rarely, failing hardware.".into());

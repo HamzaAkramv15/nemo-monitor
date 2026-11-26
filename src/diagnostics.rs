@@ -267,7 +267,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     out.push(c);
 
     let sev = if swap_gb >= th.swap_bad_gb { Sev::Bad } else if swap_gb >= th.swap_warn_gb { Sev::Warn } else { Sev::Good };
-    let mut c = Check::new("swap", Cat::Memory, sev, match sev { Sev::Good => "Little or no swapping", _ => "The Mac is swapping memory to the drive" });
+    let mut c = Check::new("swap", Cat::Memory, sev, match sev { Sev::Good => "Little or no swapping", _ => "The computer is swapping memory to the drive" });
     c.short = if sev == Sev::Good { "Not using the drive as memory.".into() } else { "Using the drive as extra memory.".into() };
     c.b = if sev == Sev::Good { "Your computer is not using the drive as emergency memory.".into() } else { "Your computer is using part of the drive as overflow memory. That works, but it is slower and wears the drive a little.".into() };
     c.i = format!("Swap in use: {} (warning from {:.1} GB). Swap is drive space used when RAM runs out.", bytes(s.swap_used), th.swap_warn_gb);
@@ -356,7 +356,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         c.short = if bad { "Not holding charge as well.".into() } else { "Holds charge well.".into() };
         c.b = if bad { format!("macOS says your battery condition is \"{}\". It may not last as long as it used to.", b.condition) } else { "Your battery is healthy and should last as expected.".into() };
         c.i = format!("Condition: {}; maximum capacity {}; {} charge cycles.", if b.condition.is_empty() { "n/a" } else { &b.condition }, if b.max_capacity.is_empty() { "n/a" } else { &b.max_capacity }, b.cycles.map(|x| x.to_string()).unwrap_or("?".into()));
-        c.a = format!("system_profiler SPPowerDataType: CycleCount={:?}, Condition={}, MaximumCapacity={}. Apple rates Mac notebook batteries at 1000 cycles to 80% capacity. Charge now {:?}% ({}).", b.cycles, b.condition, b.max_capacity, b.percent, b.state);
+        c.a = format!("system_profiler SPPowerDataType: CycleCount={:?}, Condition={}, MaximumCapacity={}. Apple rates laptop batteries at 1000 cycles to 80% capacity. Charge now {:?}% ({}).", b.cycles, b.condition, b.max_capacity, b.percent, b.state);
         c.steps = if bad { vec!["Check System Settings > Battery > Battery Health.".into(), "Consider a battery service if it no longer lasts your day.".into()] } else { vec![] };
         c.tab = Some(Tab::Performance);
         c = c.ev("Condition", b.condition.clone(), "Normal", "system_profiler")
@@ -376,7 +376,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     match slow.speed_limit {
         Some(l) => {
             let sev = if l < 100 { Sev::Warn } else { Sev::Good };
-            let mut c = Check::new("thermal", Cat::Power, sev, if l < 100 { "The Mac is slowing itself to cool off" } else { "No heat slowdown" });
+            let mut c = Check::new("thermal", Cat::Power, sev, if l < 100 { "The computer is slowing itself to cool off" } else { "No heat slowdown" });
             c.short = if l < 100 { format!("Running at {}% speed.", l) } else { "Cool enough for full speed.".into() };
             c.b = if l < 100 { format!("Your computer is running at only {}% of its speed because it is too hot.", l) } else { "Your computer is cool enough to run at full speed.".into() };
             c.i = format!("Thermal CPU speed limit: {}% of normal.", l);

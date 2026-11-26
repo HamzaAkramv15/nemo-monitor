@@ -1,4 +1,4 @@
-//! "Why is my Mac slow right now?" - correlates CPU, memory, disk, heat and queueing into one
+//! "Why is my computer slow right now?" - correlates CPU, memory, disk, heat and queueing into one
 //! verdict with the evidence behind it and what was ruled out.
 
 use std::collections::HashMap;

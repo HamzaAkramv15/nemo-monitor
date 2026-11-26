@@ -417,7 +417,7 @@ impl App {
         let mut open = true;
         let mut recheck = false;
         let mut goto = None;
-        egui::Window::new(RichText::new("Why is my Mac slow?").strong().size(16.0))
+        egui::Window::new(RichText::new("Why is my computer slow?").strong().size(16.0))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)

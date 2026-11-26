@@ -121,7 +121,7 @@ pub const TERMS: &[Term] = &[
         a: "pmset -g therm CPU_Speed_Limit; kernel_task injects idle time proportional to the limit. Per-sensor temperatures need powermetrics (root)." },
     Term { keys: &["cycle count", "charge cycles", "cycles"], title: "Battery cycle count",
         b: "How many times the battery has been fully used. Each full discharge-and-recharge counts as one; batteries wear slowly with every cycle.",
-        i: "One cycle is 100% of capacity used, not necessarily at once. Mac notebooks are rated for about 1000 cycles.",
+        i: "One cycle is 100% of capacity used, not necessarily at once. Laptops are rated for about 1000 cycles.",
         a: "AppleSmartBattery CycleCount; design cycle count is model specific (500-1000)." },
     Term { keys: &["maximum capacity", "max capacity", "capacity"], title: "Battery capacity",
         b: "How much charge the battery holds now compared to when it was new. 90% means it lasts 10% less than originally.",
