@@ -172,7 +172,7 @@ pub fn apply(ctx: &egui::Context) {
     let r = radius();
     v.panel_fill = c_bg();
     v.window_fill = c_card();
-    v.extreme_bg_color = c_inset();
+    v.extreme_bg_color = c_inset().gamma_multiply(0.6);
     v.faint_bg_color = c_card();
     v.override_text_color = Some(c_text());
     v.window_stroke = Stroke::new(1.0_f32, c_border());
@@ -188,12 +188,12 @@ pub fn apply(ctx: &egui::Context) {
         w.corner_radius = CornerRadius::same(r);
     }
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c_border());
-    v.widgets.inactive.bg_fill = c_btn();
-    v.widgets.inactive.weak_bg_fill = c_btn();
+    v.widgets.inactive.bg_fill = c_btn().gamma_multiply(0.7);
+    v.widgets.inactive.weak_bg_fill = c_btn().gamma_multiply(0.7);
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c_btn_border());
     v.widgets.hovered.bg_fill = c_btn_hover();
     v.widgets.hovered.weak_bg_fill = c_btn_hover();
-    v.widgets.hovered.bg_stroke = Stroke::new(2.0_f32, c_accent());
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c_accent());
     v.widgets.active.fg_stroke = Stroke::new(1.5_f32, c_text());
     v.widgets.active.bg_fill = c_accent().linear_multiply(0.5);
     v.widgets.active.weak_bg_fill = c_accent().linear_multiply(0.5);

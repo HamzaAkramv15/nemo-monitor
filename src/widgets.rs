@@ -29,12 +29,11 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let rr = Rect::from_min_size(r.min, r.size() - vec2(2.0, 2.0));
     let mut sh = Vec::new();
     if radius() > 0 {
-        sh.push(Shape::rect_filled(rr.translate(vec2(2.0, 2.0)), CornerRadius::same(radius()), c_shade()));
-        sh.push(Shape::rect_filled(rr, CornerRadius::same(radius()), c_card()));
+        sh.push(Shape::rect_filled(rr, CornerRadius::same(radius()), c_card().gamma_multiply(0.62)));
         sh.push(Shape::rect_stroke(rr, CornerRadius::same(radius()), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside));
     } else {
-        sh.push(Shape::convex_polygon(notched(rr.translate(vec2(2.0, 2.0)), 3.0), c_shade(), Stroke::NONE));
-        sh.push(Shape::convex_polygon(notched(rr.shrink(0.5), 3.0), c_card(), Stroke::new(1.0_f32, c_border())));
+        // flat like the lists of the other apps: a translucent plate (the blur shows through) and a thin edge, no shadow
+        sh.push(Shape::convex_polygon(notched(rr.shrink(0.5), 2.0), c_card().gamma_multiply(0.62), Stroke::new(1.0_f32, c_border().gamma_multiply(0.8))));
     }
     ui.painter().set(slot, Shape::Vec(sh));
     out.inner
@@ -386,9 +385,9 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
         ui.spacing_mut().item_spacing.x = 2.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == current;
-            let text = RichText::new(l.to_lowercase()).color(if on { c_on_accent() } else { c_text() });
+            let text = RichText::new(l.to_lowercase()).color(c_text());
             let b = egui::Button::new(text)
-                .fill(if on { color } else { c_raised() })
+                .fill(if on { color.gamma_multiply(0.35) } else { c_raised().gamma_multiply(0.6) })
                 .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
                 .corner_radius(CornerRadius::same(radius().min(3)));
             if ui.add(b).clicked() {

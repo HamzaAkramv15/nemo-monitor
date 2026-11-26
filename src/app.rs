@@ -192,7 +192,8 @@ impl App {
                     let sel = self.tab == t;
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
                     if sel {
-                        paint_panel(ui.painter(), rect, c_accent().gamma_multiply(0.30), c_accent(), false, 3.0);
+                        ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_accent().gamma_multiply(0.26));
+                        ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(2.0, rect.height())), CornerRadius::ZERO, c_accent());
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_card());
                     }

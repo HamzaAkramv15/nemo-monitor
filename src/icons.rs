@@ -24,7 +24,43 @@ pub enum Icon {
     History,
 }
 
+/// the desktop's own 7x7 pixel icon for a screen's icon, when it has one (the others stay drawn as lines)
+fn pixel_name(icon: Icon) -> Option<&'static str> {
+    Some(match icon {
+        Icon::Overview => "grid",
+        Icon::Processes => "menu",
+        Icon::Performance | Icon::Diagnostics => "chart",
+        Icon::Network => "net",
+        Icon::Cpu => "cpu",
+        Icon::Memory => "ram",
+        Icon::System => "screen",
+        Icon::History => "clock",
+        Icon::Good => "check",
+        _ => return None,
+    })
+}
+
+fn pixel(p: &Painter, rect: Rect, name: &str, color: Color32) -> bool {
+    let Some(rows) = nemo_px::gfx::icon7(name) else { return false };
+    let cell = (rect.width().min(rect.height()) / 7.0).floor().max(2.0);
+    let origin = Rect::from_center_size(rect.center(), vec2(cell * 7.0, cell * 7.0)).min;
+    let origin = Pos2::new(origin.x.round(), origin.y.round());
+    for (y, row) in rows.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            if ch == b'#' {
+                p.rect_filled(Rect::from_min_size(origin + vec2(x as f32 * cell, y as f32 * cell), vec2(cell, cell)), 0.0, color);
+            }
+        }
+    }
+    true
+}
+
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    if let Some(n) = pixel_name(icon) {
+        if pixel(p, rect, n, color) {
+            return;
+        }
+    }
     let w = rect.width();
     let h = rect.height();
     let pt = |x: f32, y: f32| -> Pos2 { rect.min + vec2(x * w, y * h) };

@@ -121,9 +121,13 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             let n = s.cores.len().max(1) as f64;
             for (name, v, _) in top(c, 3, |p| p.cpu as f64) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(name).strong());
+                    let val = if v / n < 1.0 { "barely working".to_string() } else { format!("{:.0}% of the computer", v / n) };
+                    // the value keeps its room on the right, the name takes what is left and is cut with … instead of running over it
+                    let right = ui.painter().layout_no_wrap(val.clone(), egui::FontId::proportional(13.0), c_text()).size().x + 8.0;
+                    let room = (ui.available_width() - right).max(40.0);
+                    ui.add_sized([room, 18.0], egui::Label::new(RichText::new(name)).truncate());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(if v / n < 1.0 { "barely working".to_string() } else { format!("about {:.0}% of your computer", v / n) });
+                        ui.label(val);
                     });
                 });
             }
