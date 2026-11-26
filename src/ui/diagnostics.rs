@@ -130,14 +130,14 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     Sev::Note => "Your computer is doing fine",
                     Sev::Warn => "Your computer needs a little care",
                     Sev::Bad => "Your computer needs attention",
-                }).size(26.0).strong());
+                }).size(22.0).strong());
                 ui.add(egui::Label::new(RichText::new(match todo.len() {
                     0 => "We checked your speed, memory, storage, battery, internet and more. Nothing needs your attention.".to_string(),
                     1 => "We checked everything. There is 1 thing worth doing - it is listed below.".to_string(),
                     n => format!("We checked everything. There are {} things worth doing - they are listed below, most important first.", n),
                 }).color(c_dim()).size(15.0)).wrap());
                 ui.add_space(S2);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     actions(ui, c, st);
                     toast(ui, st);
                 });
@@ -191,8 +191,10 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     // ---- category tiles
     ui.label(RichText::new("Everything we checked").size(16.0).strong());
     ui.add_space(S1);
-    for row in Cat::ALL.chunks(3) {
-        ui.columns(3, |cols| {
+    // as many tiles per row as fit (about 200 points each): a narrow window gets two or one
+    let per = ((ui.available_width() / 200.0).floor() as usize).clamp(1, 3);
+    for row in Cat::ALL.chunks(per) {
+        ui.columns(row.len(), |cols| {
             for (i, cat) in row.iter().enumerate() {
                 tile(&mut cols[i], c, st, *cat);
             }
