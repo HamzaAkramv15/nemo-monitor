@@ -209,6 +209,27 @@ pub fn parse_units(text: &str) -> Vec<String> {
     text.lines().filter_map(|l| l.split_whitespace().next()).filter(|n| n.ends_with(".service")).map(|n| n.to_string()).collect()
 }
 
+/// `systemctl show --type=service -p Id,MainPID,ActiveState` → unit → main pid of the units that are running
+pub fn parse_running(text: &str) -> HashMap<String, u32> {
+    let mut m = HashMap::new();
+    for block in text.split("\n\n") {
+        let (mut id, mut pid, mut active) = (String::new(), 0u32, false);
+        for l in block.lines() {
+            if let Some(v) = l.strip_prefix("Id=") {
+                id = v.to_string();
+            } else if let Some(v) = l.strip_prefix("MainPID=") {
+                pid = v.parse().unwrap_or(0);
+            } else if l == "ActiveState=active" {
+                active = true;
+            }
+        }
+        if active && !id.is_empty() {
+            m.insert(id, pid);
+        }
+    }
+    m
+}
+
 pub fn startup() -> Vec<StartupItem> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut items = vec![];
@@ -223,7 +244,8 @@ pub fn startup() -> Vec<StartupItem> {
         }
     }
     // user services (enabled) and system services (enabled), with what is running right now
-    let running: Vec<String> = parse_units(&run("systemctl", &["--user", "list-units", "--type=service", "--state=running", "--no-legend", "--no-pager", "--plain"]).unwrap_or_default());
+    let user_run = parse_running(&run("systemctl", &["--user", "show", "--type=service", "-p", "Id,MainPID,ActiveState"]).unwrap_or_default());
+    let sys_run = parse_running(&run("systemctl", &["show", "--type=service", "-p", "Id,MainPID,ActiveState"]).unwrap_or_default());
     for (args, scope) in [(vec!["--user"], "Your login (user service)"), (vec![], "Computer start (system service)")] {
         let mut a = args.clone();
         a.extend(["list-unit-files", "--type=service", "--state=enabled", "--no-legend", "--no-pager"]);
@@ -240,9 +262,8 @@ pub fn startup() -> Vec<StartupItem> {
                 last_exit: None,
             });
             if let Some(it) = items.last_mut() {
-                if scope.starts_with("Your") && running.contains(&it.label) {
-                    it.keep_alive = true;
-                }
+                let table = if scope.starts_with("Your") { &user_run } else { &sys_run };
+                it.running_pid = table.get(&it.label).copied().map(|p| p.max(1));
             }
         }
     }
@@ -417,6 +438,8 @@ mod tests {
         let off = parse_autostart("x.desktop", "[Desktop Entry]\nExec=x\nX-GNOME-Autostart-enabled=false\n", "s");
         assert!(off.disabled);
         assert_eq!(off.label, "x", "no Name: the file name");
+        let r = parse_running("Id=a.service\nMainPID=42\nActiveState=active\n\nId=b.service\nMainPID=0\nActiveState=inactive\n");
+        assert_eq!((r.get("a.service"), r.get("b.service")), (Some(&42), None));
         assert_eq!(parse_units("pipewire.service loaded active running PipeWire\nbad line\ndbus.socket x\n"), vec!["pipewire.service"]);
     }
 

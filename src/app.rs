@@ -62,7 +62,7 @@ impl App {
         let shared: SharedRef = Arc::new(Mutex::new(Shared::default()));
         data::spawn(shared.clone(), Some(cc.egui_ctx.clone()));
         // Optional start-up overrides (handy for demos and screenshots).
-        let tab = match std::env::var("TASKLENS_TAB").ok().as_deref() {
+        let tab = match std::env::var("NEMO_MONITOR_TAB").ok().as_deref() {
             Some("processes") => Tab::Processes,
             Some("performance") => Tab::Performance,
             Some("startup") => Tab::Startup,
@@ -73,7 +73,7 @@ impl App {
             Some("history") => Tab::History,
             _ => Tab::Overview,
         };
-        let level = match std::env::var("TASKLENS_LEVEL").ok().as_deref() {
+        let level = match std::env::var("NEMO_MONITOR_LEVEL").ok().as_deref() {
             Some("intermediate") | Some("technical") => Level::Intermediate,
             Some("advanced") => Level::Advanced,
             _ => Level::Beginner,
@@ -100,7 +100,7 @@ impl App {
             usage: UsageStore::load(),
             why: None,
             toast: None,
-            shot: std::env::var("TASKLENS_SHOT").ok().map(|p| (p, std::time::Instant::now(), false)),
+            shot: std::env::var("NEMO_MONITOR_SHOT").ok().map(|p| (p, std::time::Instant::now(), false)),
         }
     }
 
@@ -244,10 +244,10 @@ impl App {
 }
 
 impl App {
-    /// Developer aid: TASKLENS_SHOT=/path.png saves one frame after 6 s and exits.
+    /// Developer aid: NEMO_MONITOR_SHOT=/path.png saves one frame after 6 s and exits.
     fn screenshot(&mut self, ctx: &egui::Context) {
         let Some((path, t0, asked)) = self.shot.as_mut() else { return };
-        let delay = std::env::var("TASKLENS_SHOT_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(6);
+        let delay = std::env::var("NEMO_MONITOR_SHOT_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(6);
         if !*asked && t0.elapsed() > Duration::from_secs(delay) {
             *asked = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
@@ -286,10 +286,10 @@ impl eframe::App for App {
         }
 
         crate::glossary::window(ctx, self.level);
-        if self.seen_seq == 6 && std::env::var("TASKLENS_REPORT").is_ok() {
+        if self.seen_seq == 6 && std::env::var("NEMO_MONITOR_REPORT").is_ok() {
             ui::request(ctx, ui::Req::ReportOpen);
         }
-        if self.why.is_none() && self.seen_seq == 4 && std::env::var("TASKLENS_WHY").is_ok() {
+        if self.why.is_none() && self.seen_seq == 4 && std::env::var("NEMO_MONITOR_WHY").is_ok() {
             ui::request(ctx, ui::Req::Why);
         }
         self.handle_requests(ctx);

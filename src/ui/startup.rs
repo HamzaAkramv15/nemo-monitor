@@ -35,6 +35,28 @@ fn when(it: &StartupItem, level: Level) -> &'static str {
     }
 }
 
+/// the part of the computer an item belongs to: on Linux the scope tells (system services, your session, an app's autostart entry)
+fn owner(it: &crate::data::StartupItem) -> &'static str {
+    if cfg!(target_os = "linux") {
+        return if it.scope.starts_with("Computer") {
+            "System"
+        } else if it.scope.contains("autostart") {
+            "An app"
+        } else {
+            "Your session"
+        };
+    }
+    knowledge::vendor(&it.label)
+}
+
+fn is_system(it: &crate::data::StartupItem) -> bool {
+    if cfg!(target_os = "linux") {
+        it.scope.starts_with("Computer") || it.scope.starts_with("Every user")
+    } else {
+        it.label.starts_with("com.apple.")
+    }
+}
+
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
     let level = c.level;
     about(
@@ -50,10 +72,10 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         dim(ui, "Reading startup items...");
         return;
     }
-    let hide_apple = st.hide_apple.unwrap_or(true);
+    let hide_apple = st.hide_apple.unwrap_or(cfg!(target_os = "macos"));
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search...").desired_width(240.0));
-        if toggle(ui, "Hide Apple items", hide_apple).clicked() {
+        if toggle(ui, if cfg!(target_os = "linux") { "Hide system items" } else { "Hide Apple items" }, hide_apple).clicked() {
             st.hide_apple = Some(!hide_apple);
         }
         dim(ui, format!("{} items installed", c.slow.startup.len()));
@@ -63,12 +85,12 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         .slow
         .startup
         .iter()
-        .filter(|i| !(hide_apple && i.label.starts_with("com.apple.")))
+        .filter(|i| !(hide_apple && is_system(i)))
         .filter(|i| q.is_empty() || i.label.to_lowercase().contains(&q) || i.program.to_lowercase().contains(&q))
         .collect();
     items.sort_by(|a, b| {
         let o = match st.sort {
-            1 => knowledge::vendor(&a.label).cmp(knowledge::vendor(&b.label)),
+            1 => owner(a).cmp(owner(b)),
             2 => a.running_pid.is_some().cmp(&b.running_pid.is_some()),
             3 => a.scope.cmp(&b.scope),
             _ => a.label.to_lowercase().cmp(&b.label.to_lowercase()),
@@ -101,7 +123,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         .map(|it| {
             let mut cells = vec![
                 Cell::T(it.label.clone()),
-                Cell::C(knowledge::vendor(&it.label).to_string(), c_dim()),
+                Cell::C(owner(it).to_string(), c_dim()),
                 match it.running_pid {
                     Some(p) => Cell::C(if level == Level::Advanced { format!("pid {}", p) } else { "Yes".into() }, c_good()),
                     None => Cell::C("No".into(), c_dim()),
@@ -172,10 +194,11 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
             dim(ui, "Pick a row to see what it does and how to turn it off.");
             return;
         };
-        let vendor = knowledge::vendor(&it.label);
+        let vendor = owner(it);
+        let is_sys = vendor == "Apple" || vendor == "System";
         ui.label(RichText::new(&it.label).size(18.0).strong());
         ui.horizontal_wrapped(|ui| {
-            pill(ui, vendor, if vendor == "Apple" { c_violet() } else { c_accent() });
+            pill(ui, vendor, if is_sys { c_violet() } else { c_accent() });
             pill(ui, if it.running_pid.is_some() { "Running" } else { "Not running" }, if it.running_pid.is_some() { c_good() } else { c_dim() });
             if it.disabled {
                 pill(ui, "Disabled", c_warn());
@@ -210,8 +233,8 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
         ui.separator();
         small_caps(ui, "Do I need it?");
         ui.add(egui::Label::new(level.pick(
-            if vendor == "Apple" { "Yes - it is part of macOS. Leave it alone." } else { "Only if you still use the software that installed it. If you no longer use that app, you can remove the app and its helper goes with it." },
-            if vendor == "Apple" { "Apple's own item: leave it enabled." } else { "Third-party: safe to disable if you no longer use the owning app. Uninstall the app, or turn the item off in System Settings > General > Login Items & Extensions." },
-            if vendor == "Apple" { "System item; modifying it can break features and SIP-protected paths." } else { "Disable with `launchctl bootout gui/$UID <path>` or remove the plist; verify ownership first (`pkgutil --file-info`)." },
+            if is_sys { "Yes - it is part of macOS. Leave it alone." } else { "Only if you still use the software that installed it. If you no longer use that app, you can remove the app and its helper goes with it." },
+            if is_sys { "Apple's own item: leave it enabled." } else { "Third-party: safe to disable if you no longer use the owning app. Uninstall the app, or turn the item off in System Settings > General > Login Items & Extensions." },
+            if is_sys { "System item; modifying it can break features and SIP-protected paths." } else { "Disable with `launchctl bootout gui/$UID <path>` or remove the plist; verify ownership first (`pkgutil --file-info`)." },
         )).wrap());
 }
