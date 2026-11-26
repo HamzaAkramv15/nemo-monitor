@@ -120,7 +120,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             let info = group_lead(s, &n).map(knowledge::describe);
             if cause == Cause::BackgroundTask {
                 let title = info.as_ref().map(|i| i.title.clone()).unwrap_or(n.clone());
-                why.headline = format!("A macOS background task ({}) is using the processor. It should finish by itself.", title);
+                why.headline = format!("A the system background task ({}) is using the processor. It should finish by itself.", title);
                 why.b = format!("{} is busy doing housekeeping work. This is normal and usually temporary; your computer may feel slower until it finishes.", title);
                 why.steps = vec!["Leave the computer on and plugged in; this kind of task finishes on its own.".into(), "If it never calms down after a few hours, restart the computer.".into()];
             } else {
@@ -140,7 +140,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
         Cause::DiskFull => {
             why.headline = format!("The drive is almost full ({} free), which slows everything down.", bytes(free_b));
             why.b = "When a drive is nearly full, your computer struggles to find room for temporary files and memory overflow, so it slows down.".into();
-            why.i = format!("Only {:.0}% of the drive is free ({}). macOS needs headroom for swap, caches and snapshots.", free_pct, bytes(free_b));
+            why.i = format!("Only {:.0}% of the drive is free ({}). The system needs headroom for swap, caches and snapshots.", free_pct, bytes(free_b));
             why.a = format!("{} available of {} on {}. APFS needs free space for copy-on-write, local snapshots and the VM swap files.", bytes(free_b), root.map(|d| bytes(d.total)).unwrap_or_default(), root.map(|d| d.mount.clone()).unwrap_or_default());
             why.evidence.push(format!("Free space: {} ({:.1}%)", bytes(free_b), free_pct));
             why.steps = vec!["Open the Cleanup tab and review the biggest files and duplicates.".into(), "Move large files you rarely use to an external drive.".into()];

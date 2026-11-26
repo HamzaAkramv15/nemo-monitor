@@ -142,7 +142,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         ui,
         level,
         "What am I looking at?",
-        "Every program on your computer is a 'process'. Some are apps you opened; many more are helpers that keep macOS running. Tap a row to find out what it is and whether you can safely close it.",
+        "Every program on your computer is a 'process'. Some are apps you opened; many more are helpers that keep the system running. Tap a row to find out what it is and whether you can safely close it.",
         "Each row is a running process with its CPU, memory and disk use. Click a column to sort, click a row for an explanation and the option to end it. Use 'Group by app' to fold helper processes into their app.",
         "libproc table via sysinfo, enriched with ps (nice, priority, thread count). CPU % is per core (400% = four cores). RSS is resident memory; virtual is reserved address space. Select a row to inspect lineage, live resource history, command line and sockets.",
     );
@@ -447,12 +447,12 @@ fn picked(c: &Ctx, st: &ProcState, groups: &[Group]) -> Option<Picked> {
 fn safety_advice(level: Level, s: Safety) -> &'static str {
     match s {
         Safety::Never => level.pick(
-            "No. This is a core part of macOS. Closing it could crash your computer or log you out.",
+            "No. This is a core part of the system. Closing it could crash your computer or log you out.",
             "Not recommended. Ending a critical system process can crash or log out the session.",
             "Critical system component. SIGTERM may be ignored or trigger a watchdog/session restart; PID 0/1 cannot be killed.",
         ),
         Safety::Restarts => level.pick(
-            "You can, but macOS will simply start it again. It may flicker for a moment.",
+            "You can, but the system will simply start it again. It may flicker for a moment.",
             "Harmless but pointless: launchd restarts it automatically, possibly after a brief glitch.",
             "KeepAlive job: launchd respawns it. Useful to reset a wedged service.",
         ),
@@ -773,7 +773,7 @@ fn end_process(pid: u32) -> Result<String, String> {
     let name = proc_.name().to_string_lossy().into_owned();
     match proc_.kill_with(Signal::Term) {
         Some(true) => Ok(format!("Asked {} to quit.", name)),
-        Some(false) => Err(format!("macOS refused: you may not own {}.", name)),
+        Some(false) => Err(format!("The system refused: you may not own {}.", name)),
         None => {
             if proc_.kill() {
                 Ok(format!("Stopped {}.", name))

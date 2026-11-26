@@ -35,13 +35,13 @@ fn explain_exception(ty: &str, sig: &str) -> String {
     } else if t.contains("CRASH") || s.contains("SIGABRT") {
         "The app stopped itself after detecting an internal error (a failed assertion or an unhandled exception).".into()
     } else if t.contains("RESOURCE") {
-        "The app used more processor time, memory or disk writing than macOS allows for a process.".into()
+        "The app used more processor time, memory or disk writing than the system allows for a process.".into()
     } else if t.contains("GUARD") {
-        "The app misused a protected resource (a file or system handle), so macOS stopped it.".into()
+        "The app misused a protected resource (a file or system handle), so the system stopped it.".into()
     } else if t.contains("ARITHMETIC") {
         "The app attempted an invalid calculation, such as dividing by zero.".into()
     } else {
-        format!("macOS ended the app after the exception {} ({}).", ty, sig)
+        format!("The system ended the app after the exception {} ({}).", ty, sig)
     }
 }
 
@@ -49,10 +49,10 @@ fn explain_termination(namespace: &str, indicator: &str) -> Option<String> {
     let n = namespace.to_uppercase();
     Some(match n.as_str() {
         "DYLD" => "A required library could not be loaded (a missing or incompatible component).".into(),
-        "CODESIGNING" => "The app's digital signature was invalid, so macOS refused to run it.".into(),
-        "WATCHDOG" => "The app stopped responding for too long and macOS terminated it.".into(),
+        "CODESIGNING" => "The app's digital signature was invalid, so the system refused to run it.".into(),
+        "WATCHDOG" => "The app stopped responding for too long and the system terminated it.".into(),
         "TCC" => "The app used something protected (camera, files, microphone) without permission.".into(),
-        "JETSAM" => "macOS ended the app to free memory.".into(),
+        "JETSAM" => "The system ended the app to free memory.".into(),
         _ => {
             if indicator.is_empty() {
                 return None;
@@ -67,7 +67,7 @@ fn explain_panic(s: &str) -> (String, String) {
     if let Some(i) = l.find("no successful checkins from ") {
         let rest = &s[i + "no successful checkins from ".len()..];
         let who: String = rest.split(|c: char| c.is_whitespace() || c == ',' || c == '(').next().unwrap_or("a system process").to_string();
-        return (format!("A system process ({}) stopped responding", who), format!("macOS restarted because a critical background process, {}, froze and the system watchdog could not recover it.", who));
+        return (format!("A system process ({}) stopped responding", who), format!("The system restarted because a critical background process, {}, froze and the system watchdog could not recover it.", who));
     }
     if l.contains("watchdog timeout") {
         return ("Watchdog timeout".into(), "A critical part of the system stopped responding, so the watchdog forced a restart.".into());
@@ -76,7 +76,7 @@ fn explain_panic(s: &str) -> (String, String) {
         return ("Overheating".into(), "The computer shut itself down to protect the hardware from overheating.".into());
     }
     if l.contains("kernel data abort") || l.contains("kernel instruction fetch abort") || l.contains("kernel trap") {
-        return ("Kernel fault".into(), "The core of macOS hit an invalid memory access. Usually caused by a faulty driver or, more rarely, failing hardware.".into());
+        return ("Kernel fault".into(), "The core of the system hit an invalid memory access. Usually caused by a faulty driver or, more rarely, failing hardware.".into());
     }
     if l.contains("smc") || l.contains("power") {
         return ("Power-related fault".into(), "A power or battery controller reported a problem that forced a restart.".into());
@@ -130,8 +130,8 @@ fn parse_ips(path: &Path, name: &str, epoch: u64) -> Option<CrashReport> {
             epoch,
             kind: CrashKind::Jetsam,
             process: if let Some((n, _, _)) = killed.first() { (*n).clone() } else { largest.clone() },
-            headline: "macOS ran out of memory and closed apps".into(),
-            plain: format!("Memory ran short, so macOS force-quit apps to protect the system. The biggest memory user at that moment was {}. Closing heavy apps or adding memory prevents this.", largest),
+            headline: "The system ran out of memory and closed apps".into(),
+            plain: format!("Memory ran short, so the system force-quit apps to protect the system. The biggest memory user at that moment was {}. Closing heavy apps or adding memory prevents this.", largest),
             details,
             path: path.to_string_lossy().into(),
         });
@@ -149,7 +149,7 @@ fn parse_ips(path: &Path, name: &str, epoch: u64) -> Option<CrashReport> {
         if let Some(kext) = ps.lines().find(|l| l.contains("Kernel Extensions in backtrace")) {
             kv(&mut details, "Drivers involved", kext.to_string());
         }
-        return Some(CrashReport { when, epoch, kind: CrashKind::KernelPanic, process: "macOS kernel".into(), headline: head, plain, details, path: path.to_string_lossy().into() });
+        return Some(CrashReport { when, epoch, kind: CrashKind::KernelPanic, process: "The system kernel".into(), headline: head, plain, details, path: path.to_string_lossy().into() });
     }
     // regular app crash / user fault
     let ex = body_json.get("exception");
@@ -200,13 +200,13 @@ fn parse_diag(path: &Path, name: &str, epoch: u64) -> Option<CrashReport> {
     kv(&mut details, "Writes", &writes);
     kv(&mut details, "Duration", get("Duration:"));
     let (kind, headline, plain) = if name.contains("cpu_resource") {
-        (CrashKind::CpuResource, format!("{} used the processor heavily", process), format!("{} used far more processor time than macOS normally allows for a background program. {} Nothing was terminated; macOS only logged it.", process, if cpu.is_empty() { String::new() } else { format!("({})", cpu) }))
+        (CrashKind::CpuResource, format!("{} used the processor heavily", process), format!("{} used far more processor time than the system normally allows for a background program. {} Nothing was terminated; the system only logged it.", process, if cpu.is_empty() { String::new() } else { format!("({})", cpu) }))
     } else if name.contains("disk_writes") {
         (CrashKind::DiskWrites, format!("{} wrote a lot to the drive", process), format!("{} wrote an unusually large amount of data to the drive in a short time, which wears an SSD. {}", process, writes))
     } else if name.contains("spin") || name.contains("hang") {
         (CrashKind::Hang, format!("{} stopped responding", process), format!("{} was not responding (the 'spinning beach ball'). This report shows what it was doing.", process))
     } else {
-        (CrashKind::Other, format!("Diagnostic note about {}", process), "macOS logged an unusual event for this program. The details are below.".to_string())
+        (CrashKind::Other, format!("Diagnostic note about {}", process), "The system logged an unusual event for this program. The details are below.".to_string())
     };
     Some(CrashReport { when: stamp(epoch), epoch, kind, process, headline, plain, details, path: path.to_string_lossy().into() })
 }
@@ -273,7 +273,7 @@ pub fn read_shutdown(uptime: u64, boot_time: u64) -> ShutdownInfo {
         return crate::linux::shutdown();
     }
     if !cfg!(target_os = "macos") || boot_time == 0 {
-        return ShutdownInfo { code: None, plain: "Shutdown cause is only available on macOS.".into(), checked: true };
+        return ShutdownInfo { code: None, plain: "Shutdown cause is only available on this system.".into(), checked: true };
     }
     if uptime > 6 * 86400 {
         return ShutdownInfo { code: None, plain: "This computer was last restarted too long ago for the system log to still hold the shutdown cause.".into(), checked: true };
@@ -316,7 +316,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tasklens-ips-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("Demo-2026-01-01-000000.ips");
-        std::fs::write(&f, "{\"app_name\":\"Demo\",\"timestamp\":\"2026-01-01 00:00:00.00 +0000\",\"bug_type\":\"309\",\"os_version\":\"macOS 27\"}\n{\"exception\":{\"type\":\"EXC_BAD_ACCESS\",\"signal\":\"SIGSEGV\"},\"termination\":{\"namespace\":\"SIGNAL\",\"indicator\":\"Segmentation fault: 11\"}}").unwrap();
+        std::fs::write(&f, "{\"app_name\":\"Demo\",\"timestamp\":\"2026-01-01 00:00:00.00 +0000\",\"bug_type\":\"309\",\"os_version\":\"The system 27\"}\n{\"exception\":{\"type\":\"EXC_BAD_ACCESS\",\"signal\":\"SIGSEGV\"},\"termination\":{\"namespace\":\"SIGNAL\",\"indicator\":\"Segmentation fault: 11\"}}").unwrap();
         let r = parse_ips(&f, "Demo-2026-01-01-000000.ips", 0).expect("parses");
         assert_eq!(r.kind, CrashKind::AppCrash);
         assert!(r.headline.contains("Demo crashed"));

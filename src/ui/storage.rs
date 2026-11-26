@@ -42,8 +42,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
                 }
             });
             ui.add(egui::Label::new(level.pick(
-                if ok { "macOS ran the drive's built-in self-check and it passed. No action needed." } else if unknown { "macOS cannot read this drive's health report. That is normal for some drives and does not mean it is broken." } else { "macOS says this drive may fail soon. Back up your files right away." },
-                if ok { "S.M.A.R.T. status is 'Verified': the drive reports no failing attributes." } else if unknown { "S.M.A.R.T. is not available through macOS for this drive (common for some external or Apple-integrated SSDs)." } else { "S.M.A.R.T. reports a failing attribute. Back up and plan a replacement." },
+                if ok { "The system ran the drive's built-in self-check and it passed. No action needed." } else if unknown { "The system cannot read this drive's health report. That is normal for some drives and does not mean it is broken." } else { "The system says this drive may fail soon. Back up your files right away." },
+                if ok { "S.M.A.R.T. status is 'Verified': the drive reports no failing attributes." } else if unknown { "S.M.A.R.T. is not available through the system for this drive (common for some external or Apple-integrated SSDs)." } else { "S.M.A.R.T. reports a failing attribute. Back up and plan a replacement." },
                 &format!("diskutil SMARTStatus = \"{}\". A pass only means no threshold has been crossed; it does not expose wear (percentage used) or media errors.", d.smart),
             )).wrap());
             if level != Level::Beginner {

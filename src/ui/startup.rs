@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         level,
         "Startup & services",
         "Some programs start by themselves when you turn on your computer or log in, and then keep running quietly. They can be useful (like cloud sync) or just slow things down. This list shows them, who made them, and whether they are running now.",
-        "macOS starts background jobs through 'launchd'. Launch agents run for your login; launch daemons run for the whole computer at boot. Items marked 'kept alive' are restarted if they quit. This view is read-only.",
+        "The system starts background jobs through 'launchd'. Launch agents run for your login; launch daemons run for the whole computer at boot. Items marked 'kept alive' are restarted if they quit. This view is read-only.",
         "Parsed from ~/Library/LaunchAgents, /Library/LaunchAgents and /Library/LaunchDaemons (plist keys Label, Program/ProgramArguments, RunAtLoad, KeepAlive, Disabled) joined with `launchctl list` for PID and last exit status. Login Items in System Settings (BTM) and Apple's own /System/Library jobs are not listed.",
     );
     ui.add_space(8.0);
@@ -107,7 +107,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
     ];
     match level {
         Level::Beginner => {}
-        Level::Intermediate => cols.push(col("Starts", 140.0, false, "When macOS starts it.")),
+        Level::Intermediate => cols.push(col("Starts", 140.0, false, "When the system starts it.")),
         Level::Advanced => {
             cols.push(col("Scope", 96.0, false, "Where the plist lives."));
             cols.push(col("Load", 46.0, false, "RunAtLoad: started automatically at login/boot."));
@@ -233,7 +233,7 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
         ui.separator();
         small_caps(ui, "Do I need it?");
         ui.add(egui::Label::new(level.pick(
-            if is_sys { "Yes - it is part of macOS. Leave it alone." } else { "Only if you still use the software that installed it. If you no longer use that app, you can remove the app and its helper goes with it." },
+            if is_sys { "Yes - it is part of the system. Leave it alone." } else { "Only if you still use the software that installed it. If you no longer use that app, you can remove the app and its helper goes with it." },
             if is_sys { "Apple's own item: leave it enabled." } else { "Third-party: safe to disable if you no longer use the owning app. Uninstall the app, or turn the item off in System Settings > General > Login Items & Extensions." },
             if is_sys { "System item; modifying it can break features and SIP-protected paths." } else { "Disable with `launchctl bootout gui/$UID <path>` or remove the plist; verify ownership first (`pkgutil --file-info`)." },
         )).wrap());

@@ -224,7 +224,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = if sev == Sev::Good { "Nothing is waiting in line.".into() } else { "Programs are waiting for their turn.".into() };
     c.b = if sev == Sev::Good { "Programs get their turn on the processor straight away.".into() } else { "More programs want the processor than it can serve at once, so some wait in line. This is why things stutter.".into() };
     c.i = format!("Load average is {:.2} (1 min) on {} cores, or {:.2} per core. Below 1.0 per core means no queueing; above it, tasks wait.", s.load.0, s.cores.len(), ratio);
-    c.a = format!("loadavg {:.2} {:.2} {:.2}; normalised by {} logical cores = {:.2}. macOS counts runnable plus uninterruptible threads (unlike Linux it excludes some I/O waits), so a high load with low CPU% suggests contention on a lock or I/O. Compare with `top -l 2 -n 0`.", s.load.0, s.load.1, s.load.2, s.cores.len(), ratio);
+    c.a = format!("loadavg {:.2} {:.2} {:.2}; normalised by {} logical cores = {:.2}. The system counts runnable plus uninterruptible threads (unlike Linux it excludes some I/O waits), so a high load with low CPU% suggests contention on a lock or I/O. Compare with `top -l 2 -n 0`.", s.load.0, s.load.1, s.load.2, s.cores.len(), ratio);
     c = c.ev("Load average 1/5/15", format!("{:.2} / {:.2} / {:.2}", s.load.0, s.load.1, s.load.2), "-", "getloadavg(3)")
         .ev("Per-core load", format!("{:.2}", ratio), &format!("< {:.1}", th.load_warn), "load / cores");
     c.measured = format!("{:.2} per core", ratio);
@@ -249,10 +249,10 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = match sev { Sev::Good => "Plenty of room.".into(), Sev::Warn => "Getting full, usually fine.".into(), _ => "Almost full - may feel slow.".into() };
     c.b = match sev {
         Sev::Good => "There is plenty of free working space.".into(),
-        Sev::Warn => "Your computer is using a lot of its memory. macOS fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
+        Sev::Warn => "Your computer is using a lot of its memory. The system fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
         _ => format!("Your computer's working memory is almost full, so it has started using the drive as extra space, which is much slower. The biggest user is {}.", top_mem),
     };
-    c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on macOS because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
+    c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on this system because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
     c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it overstates pressure compared with Activity Monitor's memory-pressure graph. Genuine pressure = compressor growth followed by swapouts (`vm_stat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
     c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the computer may need more memory for your workload.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
@@ -271,7 +271,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = if sev == Sev::Good { "Not using the drive as memory.".into() } else { "Using the drive as extra memory.".into() };
     c.b = if sev == Sev::Good { "Your computer is not using the drive as emergency memory.".into() } else { "Your computer is using part of the drive as overflow memory. That works, but it is slower and wears the drive a little.".into() };
     c.i = format!("Swap in use: {} (warning from {:.1} GB). Swap is drive space used when RAM runs out.", bytes(s.swap_used), th.swap_warn_gb);
-    c.a = format!("vm.swapusage: {} used of {} (dynamic swapfiles under /System/Volumes/VM). Swap occupancy alone is not pressure: macOS may park cold pages there early. Watch the swapout counter rate instead.", bytes(s.swap_used), bytes(s.swap_total));
+    c.a = format!("vm.swapusage: {} used of {} (dynamic swapfiles under /System/Volumes/VM). Swap occupancy alone is not pressure: the system may park cold pages there early. Watch the swapout counter rate instead.", bytes(s.swap_used), bytes(s.swap_total));
     c = c.ev("Swap used", bytes(s.swap_used), &format!("< {:.1} GB", th.swap_warn_gb), "sysinfo / sysctl vm.swapusage")
         .ev("Swapouts (cumulative)", slow.vm.as_ref().map(|v| v.swapouts.to_string()).unwrap_or("n/a".into()), "-", "vm_stat");
     c.measured = bytes(s.swap_used);
@@ -293,7 +293,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
             Sev::Warn => format!("{} is free. Plan to clear some space soon.", bytes(d.avail)),
             _ => format!("{} is free, which is comfortable.", bytes(d.avail)),
         };
-        c.i = format!("{:.0}% free ({} of {}) on the main volume. Below {:.0}% free, macOS struggles to find room for caches, snapshots and swap.", free_pct, bytes(d.avail), bytes(d.total), th.free_warn);
+        c.i = format!("{:.0}% free ({} of {}) on the main volume. Below {:.0}% free, the system struggles to find room for caches, snapshots and swap.", free_pct, bytes(d.avail), bytes(d.total), th.free_warn);
         c.a = format!("{} available of {} on {} ({}, {}). APFS volumes in one container share this pool, so purgeable space (local snapshots, caches) can be reclaimed on demand but is not counted as free here. `tmutil listlocalsnapshots /` shows snapshot space.", bytes(d.avail), bytes(d.total), d.mount, d.fs, d.kind);
         c.steps = if sev == Sev::Good { vec![] } else { vec!["Empty the Trash and the Downloads folder.".into(), "Open System Settings > General > Storage to find big items.".into(), "Move photos and videos to an external drive or cloud storage.".into()] };
         c.tab = if sev == Sev::Good { None } else { Some(Tab::Storage) };
@@ -311,11 +311,11 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         let na = dr.smart.is_empty() || dr.smart.to_lowercase().contains("not supported");
         let sev = if ok { Sev::Good } else if na { Sev::Note } else { Sev::Bad };
         let mut c = Check::new("health", Cat::Storage, sev, match sev { Sev::Good => "The drive reports itself healthy", Sev::Note => "Drive health is not reported", _ => "The drive reports a health problem" });
-        c.short = match sev { Sev::Good => "Passed its self-check.".into(), Sev::Note => "macOS can't read it.".into(), _ => "May be failing - back up!".into() };
+        c.short = match sev { Sev::Good => "Passed its self-check.".into(), Sev::Note => "The system can't read it.".into(), _ => "May be failing - back up!".into() };
         c.b = match sev {
-            Sev::Good => "Your main drive passed macOS's built-in health check.".into(),
-            Sev::Note => "macOS cannot read this drive's health report. That is normal for some drives and does not mean something is wrong.".into(),
-            _ => "macOS says your drive may be failing. Back up your files now.".into(),
+            Sev::Good => "Your main drive passed the system's built-in health check.".into(),
+            Sev::Note => "The system cannot read this drive's health report. That is normal for some drives and does not mean something is wrong.".into(),
+            _ => "The system says your drive may be failing. Back up your files now.".into(),
         };
         c.i = format!("S.M.A.R.T. status: {}. Drive: {}.", if dr.smart.is_empty() { "not reported" } else { &dr.smart }, dr.media_name);
         c.a = format!("diskutil SMARTStatus = \"{}\"; media {}; bus {}; {}. 'Verified' only means no attribute crossed its failure threshold: it does not expose wear (percentage used), spare capacity or media errors. For NVMe wear use `smartctl -a` (smartmontools).", dr.smart, if dr.media_name.is_empty() { "unnamed" } else { &dr.media_name }, if dr.protocol.is_empty() { "unknown" } else { &dr.protocol }, match dr.solid_state { Some(true) => "solid-state", Some(false) => "spinning disk", None => "type unknown" });
@@ -354,7 +354,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         let sev = if bad { Sev::Warn } else { Sev::Good };
         let mut c = Check::new("battery", Cat::Power, sev, if bad { "Battery condition needs attention" } else { "Battery is in good health" });
         c.short = if bad { "Not holding charge as well.".into() } else { "Holds charge well.".into() };
-        c.b = if bad { format!("macOS says your battery condition is \"{}\". It may not last as long as it used to.", b.condition) } else { "Your battery is healthy and should last as expected.".into() };
+        c.b = if bad { format!("The system says your battery condition is \"{}\". It may not last as long as it used to.", b.condition) } else { "Your battery is healthy and should last as expected.".into() };
         c.i = format!("Condition: {}; maximum capacity {}; {} charge cycles.", if b.condition.is_empty() { "n/a" } else { &b.condition }, if b.max_capacity.is_empty() { "n/a" } else { &b.max_capacity }, b.cycles.map(|x| x.to_string()).unwrap_or("?".into()));
         c.a = format!("system_profiler SPPowerDataType: CycleCount={:?}, Condition={}, MaximumCapacity={}. Apple rates laptop batteries at 1000 cycles to 80% capacity. Charge now {:?}% ({}).", b.cycles, b.condition, b.max_capacity, b.percent, b.state);
         c.steps = if bad { vec!["Check System Settings > Battery > Battery Health.".into(), "Consider a battery service if it no longer lasts your day.".into()] } else { vec![] };
@@ -434,7 +434,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = format!("{} program door(s) open.", listeners.len());
     c.b = if sev == Sev::Good { "Only a few programs are waiting for others to connect to them. That is normal.".into() } else { "Several programs are listening for connections from other devices. That is normal for developer tools and sharing features, but worth knowing about.".into() };
     c.i = format!("{} listening sockets bound to all network interfaces (visible to your local network).", listeners.len());
-    c.a = format!("{} LISTEN sockets on * or 0.0.0.0 (lsof -iTCP -sTCP:LISTEN, own processes only unless root). Services bound to localhost are not counted. Check the macOS application firewall for inbound filtering.", listeners.len());
+    c.a = format!("{} LISTEN sockets on * or 0.0.0.0 (lsof -iTCP -sTCP:LISTEN, own processes only unless root). Services bound to localhost are not counted. Check the the system application firewall for inbound filtering.", listeners.len());
     c = c.ev("Wildcard listeners", listeners.len().to_string(), "< 6", "lsof -i");
     c.offenders = listeners.iter().take(6).map(|(p, a)| (p.clone(), a.clone())).collect();
     c.measured = format!("{} listeners", listeners.len());
@@ -455,7 +455,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         c.short = match sev { Sev::Good => "Stable this week.".into(), _ => format!("{} crash report(s) this week.", recent.len()) };
         c.b = match sev {
             Sev::Good => "Nothing has crashed in the last week. Your computer has been stable.".into(),
-            Sev::Note => "A few apps crashed or were closed by macOS in the last week. One-off crashes are normal; a pattern points at one app.".into(),
+            Sev::Note => "A few apps crashed or were closed by the system in the last week. One-off crashes are normal; a pattern points at one app.".into(),
             _ => "Your computer restarted because of a serious problem in the last week. The History tab explains what failed.".into(),
         };
         c.i = format!("Last 7 days: {} kernel panic(s), {} memory kill(s), {} app crash(es).", panics, jets, apps);

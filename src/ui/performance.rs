@@ -116,8 +116,8 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         ui,
         level,
         "Memory (RAM)",
-        "Memory is your computer's desk: the bigger it is, the more open things it can keep in front of it. When the desk is full, the computer puts things in a drawer (the drive), which is much slower. A full desk is normal - macOS fills spare space on purpose.",
-        "RAM holds the data of running programs. macOS keeps recently used data cached and compresses idle memory before it resorts to swap. What matters is not how full memory is, but whether swap use is growing and the system feels slow ('memory pressure').",
+        "Memory is your computer's desk: the bigger it is, the more open things it can keep in front of it. When the desk is full, the computer puts things in a drawer (the drive), which is much slower. A full desk is normal - the system fills spare space on purpose.",
+        "RAM holds the data of running programs. The system keeps recently used data cached and compresses idle memory before it resorts to swap. What matters is not how full memory is, but whether swap use is growing and the system feels slow ('memory pressure').",
         "Breakdown from vm_stat: wired (kernel, cannot be paged), active, inactive (reclaimable cache), compressed (compressor pool), free. Swap in/out counters show actual paging activity; growing swapouts under load indicate genuine pressure.",
     );
     ui.add_space(8.0);
@@ -154,7 +154,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         } else {
             stacked_bar(ui, &[(pct / 100.0, load_color(pct, 75.0, 90.0))], 22.0);
             dim(ui, level.pick(
-                if pct < 70.0 { "The desk has plenty of room." } else if pct < 90.0 { "The desk is getting full, but macOS manages that well." } else { "The desk is almost full - things may feel slow." },
+                if pct < 70.0 { "The desk has plenty of room." } else if pct < 90.0 { "The desk is getting full, but the system manages that well." } else { "The desk is almost full - things may feel slow." },
                 "",
                 "",
             ));
@@ -419,7 +419,7 @@ fn energy_card(ui: &mut Ui, c: &Ctx) {
         let mut live: Vec<(String, f32)> = by.into_iter().collect();
         live.sort_by(|a, b| b.1.total_cmp(&a.1));
         if live.is_empty() {
-            dim(ui, "Measuring... (macOS needs a few seconds to estimate energy use).");
+            dim(ui, "Measuring... (the system needs a few seconds to estimate energy use).");
         }
         let mx = live.first().map(|x| x.1).unwrap_or(1.0).max(1.0);
         for (n, p) in live.iter().take(if level == Level::Beginner { 5 } else { 8 }) {
@@ -451,7 +451,7 @@ fn energy_card(ui: &mut Ui, c: &Ctx) {
         ui.add_space(S1);
         dim(ui, level.pick(
             "A higher score means the app drains the battery faster.",
-            "Energy impact is a relative score from macOS (CPU, GPU, wakeups, I/O), not milliwatts.",
+            "Energy impact is a relative score from the system (CPU, GPU, wakeups, I/O), not milliwatts.",
             "From `top -o power`; integrated over time as score x seconds and normalised to a share. It is a model, not a measurement.",
         ));
     });

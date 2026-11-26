@@ -167,8 +167,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(level.pick("Find what is taking up space", "Scan your files", "Scan $HOME")).size(18.0).strong());
                     ui.add(egui::Label::new(RichText::new(level.pick(
-                        "Nemo Monitor will look through your files (this can take a minute or two). macOS may ask for permission to open some folders - that is expected.",
-                        "Reads file names, sizes and dates under your home folder. Contents are only read to compare possible duplicates. macOS may prompt for access to Desktop, Documents and Downloads.",
+                        "Nemo Monitor will look through your files (this can take a minute or two). The system may ask for permission to open some folders - that is expected.",
+                        "Reads file names, sizes and dates under your home folder. Contents are only read to compare possible duplicates. The system may prompt for access to Desktop, Documents and Downloads.",
                         "Walks $HOME excluding Library/.Trash/.git and dot-folders (toggle below). File contents are read only for duplicate candidates (head/tail, then full). TCC may prompt per protected folder.",
                     )).color(c_dim())).wrap());
                 });

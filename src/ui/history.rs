@@ -110,7 +110,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
         level,
         "How History works",
         "Nemo Monitor writes down how busy your computer was, once a minute, so you can look back. If your computer froze last night, you can see what was going on - and if it restarted by itself, see why.",
-        "One sample per minute (CPU, memory, swap, disk, network, battery, thermal limit and the busiest apps) is stored on this computer for two weeks, plus per-app battery and network totals. Crash and panic reports come from macOS's own diagnostic logs.",
+        "One sample per minute (CPU, memory, swap, disk, network, battery, thermal limit and the busiest apps) is stored on this computer for two weeks, plus per-app battery and network totals. Crash and panic reports come from the system's own diagnostic logs.",
         "samples.csv (1/min, 14 d) and usage.json (per-day per-app network bytes and integrated energy score) live in ~/Library/Application Support/Nemo Monitor. Reports are parsed from ~/Library/Logs/DiagnosticReports and /Library/Logs/DiagnosticReports (.ips, .diag); shutdown cause from the unified log's 'Previous shutdown cause'.",
     );
     ui.add_space(S2);

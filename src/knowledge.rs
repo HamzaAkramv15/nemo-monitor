@@ -38,7 +38,7 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::System => "macOS system",
+            Kind::System => "The system system",
             Kind::App => "App",
             Kind::Helper => "App helper",
             Kind::Background => "Background service",
@@ -68,12 +68,12 @@ struct Known {
 }
 
 const K: &[Known] = &[
-    Known { name: "kernel_task", title: "macOS kernel", kind: Kind::System, safety: Safety::Never,
-        b: "The heart of macOS. It also slows your computer down on purpose when it gets too hot, so a high number here usually means 'cooling down', not 'broken'.",
-        i: "The kernel's own process (PID 0). It runs drivers and memory management. High CPU here is typically thermal management: macOS occupies CPU time to keep the chip from overheating.",
+    Known { name: "kernel_task", title: "The system kernel", kind: Kind::System, safety: Safety::Never,
+        b: "The heart of the system. It also slows your computer down on purpose when it gets too hot, so a high number here usually means 'cooling down', not 'broken'.",
+        i: "The kernel's own process (PID 0). It runs drivers and memory management. High CPU here is typically thermal management: the system occupies CPU time to keep the chip from overheating.",
         a: "Mach/XNU kernel task. Its CPU time includes thermal throttling (the kernel injects idle cycles), kext/driver work and IOKit. Check `pmset -g therm` for CPU_Speed_Limit." },
     Known { name: "launchd", title: "launchd (the starter)", kind: Kind::System, safety: Safety::Never,
-        b: "The very first program macOS starts. It launches and watches over almost everything else. Without it the computer cannot work.",
+        b: "The very first program the system starts. It launches and watches over almost everything else. Without it the computer cannot work.",
         i: "PID 1. Starts, supervises and restarts daemons and agents defined in launchd property lists.",
         a: "The init/service manager (PID 1). Parent of every orphaned process; reads /System/Library/Launch*, /Library/Launch* and ~/Library/LaunchAgents." },
     Known { name: "WindowServer", title: "Window Server", kind: Kind::System, safety: Safety::Never,
@@ -85,7 +85,7 @@ const K: &[Known] = &[
         i: "Owns the user session; launches login items and handles logout/shutdown prompts.",
         a: "Session leader for the GUI session; mediates Apple Events for quit/logout and restores apps after login." },
     Known { name: "Finder", title: "Finder", kind: Kind::System, safety: Safety::Restarts,
-        b: "The program that shows your files and the desktop. If you quit it, macOS reopens it right away.",
+        b: "The program that shows your files and the desktop. If you quit it, the system reopens it right away.",
         i: "The file manager and desktop. Relaunched automatically by launchd when it exits.",
         a: "com.apple.finder, KeepAlive via launchd. Heavy CPU often indicates a slow network volume or huge folder indexing." },
     Known { name: "Dock", title: "Dock", kind: Kind::System, safety: Safety::Restarts,
@@ -109,11 +109,11 @@ const K: &[Known] = &[
         i: "Spotlight importer worker.",
         a: "Legacy name of mdworker_shared importer workers." },
     Known { name: "coreaudiod", title: "Core Audio", kind: Kind::System, safety: Safety::Restarts,
-        b: "Plays and records all sound on your computer. If sound breaks, quitting it makes macOS restart it - a classic fix.",
+        b: "Plays and records all sound on your computer. If sound breaks, quitting it makes the system restart it - a classic fix.",
         i: "The system audio daemon. Mixes app audio and talks to speakers, headphones and microphones.",
         a: "HAL audio server (coreaudiod) mixing client streams to AudioDevices; restarts via launchd." },
     Known { name: "bluetoothd", title: "Bluetooth service", kind: Kind::System, safety: Safety::Restarts,
-        b: "Handles Bluetooth: headphones, mice, keyboards. If it acts up, macOS restarts it.",
+        b: "Handles Bluetooth: headphones, mice, keyboards. If it acts up, the system restarts it.",
         i: "The Bluetooth daemon. Manages pairing and connections.",
         a: "Bluetooth stack daemon (IOBluetooth); also used by Continuity/AirDrop discovery." },
     Known { name: "WindowManager", title: "Window management", kind: Kind::System, safety: Safety::Restarts,
@@ -134,7 +134,7 @@ const K: &[Known] = &[
         i: "Evaluates certificate trust and revocation (OCSP) for TLS and code signing.",
         a: "Trust evaluation daemon; talks to Apple's valid.apple.com and maintains the trust store caches." },
     Known { name: "syspolicyd", title: "Gatekeeper", kind: Kind::System, safety: Safety::Never,
-        b: "macOS's security guard for downloaded apps. It checks them before they are allowed to open.",
+        b: "the system's security guard for downloaded apps. It checks them before they are allowed to open.",
         i: "Enforces Gatekeeper and notarization checks on launch.",
         a: "System policy daemon: notarization ticket and quarantine assessment for first launches." },
     Known { name: "XprotectService", title: "XProtect (built-in antivirus)", kind: Kind::System, safety: Safety::Restarts,
@@ -171,7 +171,7 @@ const K: &[Known] = &[
     Known { name: "backupd", title: "Time Machine", kind: Kind::Background, safety: Safety::Restarts,
         b: "Makes automatic backups of your files.", i: "Time Machine backup engine.", a: "backupd/backupd-helper writing APFS snapshots to the destination." },
     Known { name: "softwareupdated", title: "Software Update", kind: Kind::Background, safety: Safety::Restarts,
-        b: "Checks for and downloads macOS updates.", i: "Software update daemon.", a: "softwareupdated: catalog fetch and staged update management." },
+        b: "Checks for and downloads the system updates.", i: "Software update daemon.", a: "softwareupdated: catalog fetch and staged update management." },
     Known { name: "nsurlsessiond", title: "Background downloads", kind: Kind::Background, safety: Safety::Restarts,
         b: "Downloads files for apps in the background.", i: "Runs NSURLSession transfers on behalf of apps.", a: "nsurlsessiond: out-of-process URLSession transfers, uses discretionary scheduling." },
     Known { name: "Safari", title: "Safari", kind: Kind::App, safety: Safety::Yes,
@@ -230,8 +230,8 @@ pub fn describe(p: &ProcInfo) -> Info {
             title: n.into(),
             kind: Kind::System,
             safety: if p.user == "root" { Safety::Never } else { Safety::Restarts },
-            beginner: "A part of macOS that works quietly in the background. You normally never need to touch it.".into(),
-            intermediate: "A macOS system service installed with the operating system. Apple's daemons are started and restarted by launchd as needed.".into(),
+            beginner: "A part of the system that works quietly in the background. You normally never need to touch it.".into(),
+            intermediate: "A the system system service installed with the operating system. Apple's daemons are started and restarted by launchd as needed.".into(),
             advanced: format!("System binary at {} (user: {}). Managed by launchd; consult its man page or `launchctl print` for details.", if exe.is_empty() { "(path hidden)" } else { exe }, p.user),
         };
     }

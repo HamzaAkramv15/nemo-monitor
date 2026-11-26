@@ -250,7 +250,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 ("Model", if hw.model_name.is_empty() { s.host.clone() } else { hw.model_name.clone() }),
                 ("Processor", if hw.chip.is_empty() { s.cpu_brand.clone() } else { hw.chip.clone() }),
                 ("Memory", level::bytes(s.mem_total)),
-                ("macOS", s.os.clone()),
+                ("the system", s.os.clone()),
                 ("Uptime", level::duration(s.uptime)),
             ] {
                 ui.vertical(|ui| {
