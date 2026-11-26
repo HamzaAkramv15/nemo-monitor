@@ -31,6 +31,7 @@ struct Palette {
     info: Color32,
     violet: Color32,
     on_accent: Color32,
+    shade: Color32,
     light: bool,
     /// corner radius in points: 0 for square and notched corners, the theme's own for rounded
     radius: u8,
@@ -57,13 +58,14 @@ fn palette_from(look: &nemo_px::look::Look) -> Palette {
         text: rgb(t.text.alpha(1.0)),
         dim: rgb(t.text_dim.alpha(1.0)),
         faint: rgb(t.text_faint.alpha(1.0)),
-        accent: rgb(t.red.alpha(1.0)),
+        accent: readable(rgb(t.red.alpha(1.0)), rgb(t.bg.alpha(1.0)), rgb(t.text.alpha(1.0))),
         good: rgb(t.ok.alpha(1.0)),
         warn: rgb(t.warn.alpha(1.0)),
         bad: if t.light { Color32::from_rgb(0xB4, 0x23, 0x18) } else { Color32::from_rgb(0xF8, 0x71, 0x71) },
-        info: if t.light { Color32::from_rgb(0x0B, 0x6B, 0xA8) } else { Color32::from_rgb(0x38, 0xBD, 0xF8) },
-        violet: rgb(t.red.alpha(1.0)),
+        info: readable(rgb(t.red.alpha(1.0)), rgb(t.bg.alpha(1.0)), rgb(t.text.alpha(1.0))),
+        violet: readable(rgb(t.red.alpha(1.0)), rgb(t.bg.alpha(1.0)), rgb(t.text.alpha(1.0))),
         on_accent: rgb(t.on_accent.alpha(1.0)),
+        shade: Color32::from_rgba_unmultiplied((t.shade.0 >> 16) as u8, (t.shade.0 >> 8) as u8, t.shade.0 as u8, (t.shade.0 >> 24) as u8),
         light: t.light,
         radius: match nemo_px::style::current().corners {
             nemo_px::style::Corners::Round => nemo_px::style::current().radius.min(10),
@@ -98,7 +100,7 @@ macro_rules! role {
     };
 }
 role!(c_bg => bg, c_sidebar => sidebar, c_card => card, c_inset => inset, c_raised => raised, c_border => border, c_btn => btn, c_btn_hover => btn_hover,
-      c_btn_border => btn_border, c_text => text, c_dim => dim, c_faint => faint, c_accent => accent, c_good => good, c_warn => warn, c_bad => bad, c_info => info, c_violet => violet, c_on_accent => on_accent);
+      c_btn_border => btn_border, c_text => text, c_dim => dim, c_faint => faint, c_accent => accent, c_good => good, c_warn => warn, c_bad => bad, c_info => info, c_violet => violet, c_on_accent => on_accent, c_shade => shade);
 pub fn c_card2() -> Color32 {
     c_raised()
 }
@@ -121,9 +123,8 @@ pub const S5: f32 = 24.0;
 
 pub fn level_color(l: crate::level::Level) -> Color32 {
     match l {
-        crate::level::Level::Beginner => c_good(),
-        crate::level::Level::Intermediate => c_info(),
-        crate::level::Level::Advanced => c_violet(),
+        // one accent, as everywhere on the desktop: the level is told by its name and its place, not by a colour of its own
+        _ => c_accent(),
     }
 }
 
@@ -197,14 +198,78 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(S3, S2);
-        s.spacing.button_padding = egui::vec2(S4, 7.0);
-        s.spacing.interact_size.y = 34.0;
+        s.spacing.button_padding = egui::vec2(S3 + 2.0, 5.0);
+        s.spacing.interact_size.y = 28.0;
         s.spacing.icon_width = 18.0;
         s.spacing.icon_width_inner = 10.0;
-        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::new(24.0, FontFamily::Name("pixel".into())));
-        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
-        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.5));
+        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::new(22.0, FontFamily::Name("pixel".into())));
+        s.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(13.0));
+        s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
         s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
         s.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(12.5));
     });
+}
+
+/// a rectangle with the corners cut off (the notched corner style of the desktop); `cut` is the size of the cut in points
+pub fn notched(r: egui::Rect, cut: f32) -> Vec<egui::Pos2> {
+    let c = cut.min(r.width() / 2.0).min(r.height() / 2.0);
+    let p = egui::pos2;
+    vec![p(r.left() + c, r.top()), p(r.right() - c, r.top()), p(r.right(), r.top() + c), p(r.right(), r.bottom() - c), p(r.right() - c, r.bottom()), p(r.left() + c, r.bottom()), p(r.left(), r.bottom() - c), p(r.left(), r.top() + c)]
+}
+
+/// a panel in the desktop's style: notched, one pixel border, a hard shadow below and to the right; round corners only when the theme says so
+pub fn paint_panel(p: &egui::Painter, r: egui::Rect, fill: Color32, border: Color32, shadow: bool, cut: f32) {
+    if radius() > 0 {
+        if shadow {
+            p.rect_filled(r.translate(egui::vec2(2.0, 2.0)), CornerRadius::same(radius()), c_shade());
+        }
+        p.rect_filled(r, CornerRadius::same(radius()), fill);
+        p.rect_stroke(r, CornerRadius::same(radius()), Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+        return;
+    }
+    if shadow {
+        p.add(egui::Shape::convex_polygon(notched(r.translate(egui::vec2(2.0, 2.0)), cut), c_shade(), Stroke::NONE));
+    }
+    p.add(egui::Shape::convex_polygon(notched(r.shrink(0.5), cut), fill, Stroke::new(1.0_f32, border)));
+}
+
+fn lum(c: Color32) -> f32 {
+    let f = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+}
+
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// the accent of the desktop, moved toward the text colour just far enough to be read on the background (a dark slate accent is fine for a button and too dim for a heading)
+pub fn readable(accent: Color32, bg: Color32, text: Color32) -> Color32 {
+    let mut c = accent;
+    for k in 1..=10 {
+        if contrast(c, bg) >= 4.5 {
+            break;
+        }
+        c = accent.lerp_to_gamma(text, k as f32 / 10.0);
+    }
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dark_accent_is_lifted_until_it_can_be_read() {
+        let bg = Color32::from_rgb(0x10, 0x10, 0x14);
+        let text = Color32::from_rgb(0xe8, 0xe8, 0xf0);
+        let dark = Color32::from_rgb(0x51, 0x59, 0x7d);
+        assert!(contrast(dark, bg) < 4.5);
+        assert!(contrast(readable(dark, bg, text), bg) >= 4.5);
+        let bright = Color32::from_rgb(0xb0, 0xa0, 0xff);
+        assert_eq!(readable(bright, bg, text), bright, "an accent that reads already stays as it is");
+    }
 }

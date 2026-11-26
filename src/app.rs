@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eframe::egui::{self, vec2, Align2, CornerRadius, FontId, Frame, Margin, RichText, Sense, Stroke};
+use eframe::egui::{self, vec2, Align2, CornerRadius, FontId, Frame, Margin, Rect, RichText, Sense, Stroke};
 
 use crate::data::{self, Shared, SharedRef, Slow, Snapshot};
 use crate::history::{self, Sample, UsageStore};
@@ -148,72 +148,91 @@ impl App {
         }
     }
 
+    /// the window's own title bar (the Nemo apps draw theirs too): icon, name, drag to move, double click to maximise, a close button
+    fn titlebar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("titlebar").exact_height(30.0).frame(Frame::new().fill(c_sidebar()).stroke(Stroke::new(1.0_f32, c_border()))).show(ctx, |ui| {
+            let full = ui.max_rect();
+            let drag = ui.interact(full, ui.id().with("drag"), Sense::click_and_drag());
+            if drag.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if drag.double_clicked() {
+                let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+            }
+            icons::square(ui.painter(), full.left_center() + vec2(18.0, 0.0), 16.0, Icon::Diagnostics, c_accent());
+            ui.painter().text(full.left_center() + vec2(34.0, 0.0), Align2::LEFT_CENTER, "monitor", FontId::proportional(13.0), c_text());
+            ui.painter().text(full.left_center() + vec2(96.0, 0.0), Align2::LEFT_CENTER, format!("Nemo {}", env!("CARGO_PKG_VERSION")), FontId::proportional(13.0), c_dim());
+            let x = Rect::from_center_size(full.right_center() - vec2(18.0, 0.0), vec2(24.0, 22.0));
+            let r = ui.interact(x, ui.id().with("close"), Sense::click());
+            if r.hovered() {
+                ui.painter().rect_filled(x, CornerRadius::same(radius().min(3)), c_btn_hover());
+            }
+            let (c, k) = (x.center(), 5.0);
+            let st = Stroke::new(1.5_f32, if r.hovered() { c_text() } else { c_dim() });
+            ui.painter().line_segment([c - vec2(k, k), c + vec2(k, k)], st);
+            ui.painter().line_segment([c + vec2(-k, k), c + vec2(k, -k)], st);
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "close"));
+            if r.clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+    }
+
     fn sidebar(&mut self, ctx: &egui::Context) {
         let attention = self.findings.iter().filter(|f| f.sev >= Sev::Warn).count();
         egui::SidePanel::left("nav")
-            .exact_width(216.0)
+            .exact_width(168.0)
             .resizable(false)
-            .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin::same(14)).stroke(Stroke::new(1.0_f32, c_border())))
+            .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin { left: 8, right: 8, top: 10, bottom: 10 }).stroke(Stroke::new(1.0_f32, c_border())))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-                    ui.painter().rect_filled(r, CornerRadius::same(8), c_accent().linear_multiply(0.2));
-                    ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0_f32, c_accent()), egui::StrokeKind::Inside);
-                    icons::square(ui.painter(), r.center(), 20.0, Icon::Diagnostics, c_accent());
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new("Nemo Monitor").size(18.0).strong());
-                        ui.label(RichText::new("explains your computer").size(11.0).color(c_dim()));
-                    });
-                });
-                ui.add_space(S5);
                 for t in Tab::ALL {
                     let sel = self.tab == t;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
                     if sel {
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), c_accent().gamma_multiply(0.16));
-                        ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, 20.0)), CornerRadius::same(2), c_accent());
+                        paint_panel(ui.painter(), rect, c_accent().gamma_multiply(0.30), c_accent(), false, 3.0);
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), c_card());
+                        ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_card());
                     }
                     let col = if sel { c_text() } else { c_dim() };
-                    icons::square(ui.painter(), rect.left_center() + vec2(22.0, 0.0), 18.0, tab_icon(t), if sel { c_accent() } else { c_dim() });
-                    ui.painter().text(rect.left_center() + vec2(42.0, 0.0), Align2::LEFT_CENTER, t.name(), FontId::proportional(14.0), col);
+                    icons::square(ui.painter(), rect.left_center() + vec2(15.0, 0.0), 16.0, tab_icon(t), if sel { c_text() } else { c_dim() });
+                    ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, t.name().to_lowercase(), FontId::proportional(13.0), col);
                     if t == Tab::Diagnostics && attention > 0 {
-                        let c = rect.right_center() - vec2(18.0, 0.0);
                         let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { c_bad() } else { c_warn() };
-                        ui.painter().circle_filled(c, 9.0, worst);
-                        ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.5), c_on_accent());
+                        let c = rect.right_center() - vec2(14.0, 0.0);
+                        ui.painter().rect_filled(Rect::from_center_size(c, vec2(16.0, 16.0)), CornerRadius::ZERO, worst);
+                        ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.0), c_on_accent());
                     }
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t.name()));
                     if resp.clicked() {
                         self.tab = t;
                     }
+                    ui.add_space(2.0);
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.add_space(S1);
-                    ui.label(RichText::new("Live data from this computer.\nNothing leaves it.").size(11.5).color(c_faint()));
+                    ui.label(RichText::new("live data from this computer.\nnothing leaves it.").size(11.5).color(c_faint()));
                     ui.add_space(S1);
-                    ui.label(RichText::new("Shortcuts: 1 2 3 switch level").size(11.5).color(c_faint()));
+                    ui.label(RichText::new("keys 1 2 3: level").size(11.5).color(c_faint()));
                 });
             });
     }
 
     fn header(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top")
-            .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 22, right: 22, top: 14, bottom: 8 }))
+            .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 18, right: 18, top: 10, bottom: 6 }))
             .show(ctx, |ui| {
-                ui.label(RichText::new(self.tab.name()).size(26.0).strong());
-                ui.label(RichText::new(self.tab.blurb()).color(c_dim()));
+                ui.label(RichText::new(self.tab.name().to_uppercase()).size(24.0).family(egui::FontFamily::Name("pixel".into())).color(c_accent()));
+                ui.label(RichText::new(self.tab.blurb().to_lowercase()).color(c_dim()));
                 ui.add_space(S2);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("View as").color(c_dim()));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("view as").color(c_dim()));
                     let labels: Vec<&str> = Level::ALL.iter().map(|l| l.name()).collect();
                     let cur = Level::ALL.iter().position(|l| *l == self.level).unwrap_or(0);
                     if let Some(i) = chips(ui, &labels, cur, level_color(self.level)) {
                         self.level = Level::ALL[i];
                     }
-                    ui.label(RichText::new(self.level.tagline()).size(13.0).color(level_color(self.level)));
+                    ui.label(RichText::new(self.level.tagline()).size(12.5).color(c_dim()));
                 });
             });
     }
@@ -226,7 +245,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = S4;
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.0, c_good());
+                    ui.painter().rect_filled(egui::Rect::from_center_size(r.center(), vec2(6.0, 6.0)), CornerRadius::ZERO, c_good());
                     ui.label(RichText::new("Live").size(12.0).color(c_dim()));
                     let mp = s.mem_used as f32 * 100.0 / s.mem_total.max(1) as f32;
                     ui.label(RichText::new(format!("CPU {:.0}%", s.cpu_total)).size(12.0).color(c_dim()));
@@ -293,6 +312,7 @@ impl eframe::App for App {
             ui::request(ctx, ui::Req::Why);
         }
         self.handle_requests(ctx);
+        self.titlebar(ctx);
         self.sidebar(ctx);
         self.status_bar(ctx);
         self.header(ctx);

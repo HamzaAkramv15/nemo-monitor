@@ -44,8 +44,9 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Nemo Monitor")
             .with_app_id("nemo-monitor")
-            .with_inner_size([1380.0, 860.0])
-            .with_min_inner_size([980.0, 600.0]),
+            .with_decorations(false)
+            .with_inner_size([1100.0, 720.0])
+            .with_min_inner_size([760.0, 520.0]),
         ..Default::default()
     };
     eframe::run_native("Nemo Monitor", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))

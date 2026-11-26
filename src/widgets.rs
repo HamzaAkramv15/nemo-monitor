@@ -16,51 +16,64 @@ use crate::theme::*;
 // ---------------------------------------------------------------- containers
 
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::new()
-        .fill(c_card())
-        .stroke(Stroke::new(1.0_f32, c_border()))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
+    let slot = ui.painter().add(Shape::Noop);
+    let out = Frame::new()
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(ui.available_width() - 2.0);
             // ui.columns() hands out *justified* layouts, which stretch every button
             // to full width. Reset to a plain top-down layout inside cards.
             ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add).inner
-        })
-        .inner
+        });
+    let r = out.response.rect;
+    let rr = Rect::from_min_size(r.min, r.size() - vec2(2.0, 2.0));
+    let mut sh = Vec::new();
+    if radius() > 0 {
+        sh.push(Shape::rect_filled(rr.translate(vec2(2.0, 2.0)), CornerRadius::same(radius()), c_shade()));
+        sh.push(Shape::rect_filled(rr, CornerRadius::same(radius()), c_card()));
+        sh.push(Shape::rect_stroke(rr, CornerRadius::same(radius()), Stroke::new(1.0_f32, c_border()), StrokeKind::Inside));
+    } else {
+        sh.push(Shape::convex_polygon(notched(rr.translate(vec2(2.0, 2.0)), 3.0), c_shade(), Stroke::NONE));
+        sh.push(Shape::convex_polygon(notched(rr.shrink(0.5), 3.0), c_card(), Stroke::new(1.0_f32, c_border())));
+    }
+    ui.painter().set(slot, Shape::Vec(sh));
+    out.inner
 }
 
 /// Recessed panel inside a card (chart wells, code blocks).
 pub fn inset<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    Frame::new()
-        .fill(c_inset())
-        .stroke(Stroke::new(1.0_f32, c_border()))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add).inner
-        })
-        .inner
+    let slot = ui.painter().add(Shape::Noop);
+    let out = Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), add).inner
+    });
+    let r = out.response.rect;
+    let shape = if radius() > 0 {
+        Shape::rect_filled(r, CornerRadius::same(radius()), c_inset())
+    } else {
+        Shape::convex_polygon(notched(r.shrink(0.5), 2.0), c_inset(), Stroke::new(1.0_f32, c_border()))
+    };
+    ui.painter().set(slot, shape);
+    out.inner
 }
 
 /// Section header with icon, used at the top of cards.
 pub fn section(ui: &mut Ui, icon: Icon, text: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = S2;
-        let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-        icons::paint(ui.painter(), r, icon, c_dim());
-        ui.label(RichText::new(text).size(15.0).strong());
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        icons::paint(ui.painter(), r, icon, c_accent());
+        ui.label(RichText::new(text).size(14.0).color(c_text()));
     });
     ui.add_space(S1);
 }
 
 pub fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(15.0).strong());
+    ui.label(RichText::new(text).size(14.0));
 }
 
 pub fn small_caps(ui: &mut Ui, text: &str) {
-    term_label(ui, RichText::new(text.to_uppercase()).size(11.0).color(c_dim()).strong(), text);
+    term_label(ui, RichText::new(text.to_lowercase()).size(12.0).color(c_dim()), text);
 }
 
 pub fn dim(ui: &mut Ui, text: impl Into<String>) {
@@ -77,8 +90,8 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
     let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), color);
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(99), color.linear_multiply(0.14));
-    ui.painter().rect_stroke(rect, CornerRadius::same(99), Stroke::new(1.0_f32, color.linear_multiply(0.6)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), color.linear_multiply(0.14));
+    ui.painter().rect_stroke(rect, CornerRadius::same(radius().min(3)), Stroke::new(1.0_f32, color.linear_multiply(0.6)), StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
@@ -106,8 +119,8 @@ pub fn status_chip(ui: &mut Ui, s: Sev, text: &str) {
     let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), c);
     let size = vec2(galley.size().x + 34.0, 24.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(99), c.linear_multiply(0.14));
-    ui.painter().rect_stroke(rect, CornerRadius::same(99), Stroke::new(1.0_f32, c.linear_multiply(0.6)), StrokeKind::Inside);
+    ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c.linear_multiply(0.14));
+    ui.painter().rect_stroke(rect, CornerRadius::same(radius().min(3)), Stroke::new(1.0_f32, c.linear_multiply(0.6)), StrokeKind::Inside);
     icons::square(ui.painter(), pos2(rect.left() + 14.0, rect.center().y), 14.0, sev_icon(s), c);
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - galley.size().y / 2.0), galley, c);
 }
@@ -129,24 +142,23 @@ pub fn explain(ui: &mut Ui, level: Level, b: &str, i: &str, a: &str) {
 pub fn about(ui: &mut Ui, level: Level, heading: &str, b: &str, i: &str, a: &str) {
     let c = level_color(level);
     let id = ui.make_persistent_id(("about", heading, level as u8));
-    Frame::new()
-        .fill(c.gamma_multiply(0.08))
-        .stroke(Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 6))
+    let slot = ui.painter().add(Shape::Noop);
+    let out = Frame::new()
+        .inner_margin(Margin { left: 14, right: 10, top: 6, bottom: 6 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, level == Level::Beginner);
             state
                 .show_header(ui, |ui| {
-                    pill(ui, level.name(), c);
-                    ui.label(RichText::new(heading).strong());
+                    ui.label(RichText::new(heading.to_lowercase()).color(c));
                 })
                 .body(|ui| {
                     ui.add_space(S1);
                     explain(ui, level, b, i, a);
                 });
         });
+    let r = out.response.rect;
+    ui.painter().set(slot, Shape::Vec(vec![Shape::rect_filled(r, CornerRadius::ZERO, c.gamma_multiply(0.07)), Shape::rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), CornerRadius::ZERO, c)]));
 }
 
 // ---------------------------------------------------------------- bars
@@ -154,11 +166,16 @@ pub fn about(ui: &mut Ui, level: Level, heading: &str, b: &str, i: &str, a: &str
 pub fn bar(ui: &mut Ui, frac: f32, color: Color32, height: f32) {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(99), c_raised());
-    let f = frac.clamp(0.0, 1.0);
-    if f > 0.0 {
-        let r = Rect::from_min_size(rect.min, vec2((rect.width() * f).max(height), height));
-        ui.painter().rect_filled(r, CornerRadius::same(99), color);
+    // blocks, like the bars of the desktop's own panels
+    let block = (height * 0.8).clamp(5.0, 8.0);
+    let step = block + 2.0;
+    let n = ((rect.width() + 2.0) / step).floor().max(1.0) as usize;
+    let on = (frac.clamp(0.0, 1.0) * n as f32).round() as usize;
+    let used = n as f32 * step - 2.0;
+    let x0 = rect.left() + (rect.width() - used) / 2.0;
+    for k in 0..n {
+        let r = Rect::from_min_size(pos2(x0 + k as f32 * step, rect.center().y - height / 2.0 + (height - height.min(block * 1.6)) / 2.0), vec2(block, height.min(block * 1.6)));
+        ui.painter().rect_filled(r, CornerRadius::ZERO, if k < on { color } else { c_raised() });
     }
 }
 
@@ -231,19 +248,16 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     let c = rect.center();
     let r = size * 0.42;
-    let th = size * 0.09;
-    let arc = |a0: f32, a1: f32| -> Vec<egui::Pos2> {
-        (0..=48).map(|k| {
-            let a = a0 + (a1 - a0) * k as f32 / 48.0;
-            pos2(c.x + r * a.cos(), c.y + r * a.sin())
-        }).collect()
-    };
-    let start = std::f32::consts::PI * 0.75;
+        let start = std::f32::consts::PI * 0.75;
     let sweep = std::f32::consts::PI * 1.5;
-    ui.painter().add(Shape::line(arc(start, start + sweep), Stroke::new(th, c_raised())));
+    let n = 28usize;
     let f = frac.clamp(0.0, 1.0);
-    if f > 0.005 {
-        ui.painter().add(Shape::line(arc(start, start + sweep * f), Stroke::new(th, color)));
+    let on = (f * n as f32).round() as usize;
+    let side = (size * 0.075).max(3.0);
+    for k in 0..n {
+        let a = start + sweep * (k as f32 + 0.5) / n as f32;
+        let pos = pos2(c.x + r * a.cos(), c.y + r * a.sin());
+        ui.painter().rect_filled(Rect::from_center_size(pos, vec2(side, side)), CornerRadius::ZERO, if k < on { color } else { c_raised() });
     }
     let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
     ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
@@ -369,14 +383,14 @@ pub fn stats_row(ui: &mut Ui, data: &VecDeque<f32>, window: usize, fmt: &dyn Fn(
 pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Option<usize> {
     let mut out = None;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = 2.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == current;
-            let text = RichText::new(*l).color(if on { c_on_accent() } else { c_text() }).strong();
+            let text = RichText::new(l.to_lowercase()).color(if on { c_on_accent() } else { c_text() });
             let b = egui::Button::new(text)
                 .fill(if on { color } else { c_raised() })
                 .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
-                .corner_radius(CornerRadius::same(99));
+                .corner_radius(CornerRadius::same(radius().min(3)));
             if ui.add(b).clicked() {
                 out = Some(i);
             }
@@ -388,7 +402,7 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
 pub fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        term_label(ui, RichText::new(label.to_uppercase()).size(10.5).color(c_dim()).strong(), label);
+        term_label(ui, RichText::new(label.to_lowercase()).size(12.0).color(c_dim()), label);
         ui.label(RichText::new(value).size(20.0).color(color).strong());
     });
 }
