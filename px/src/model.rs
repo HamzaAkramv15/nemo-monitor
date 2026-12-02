@@ -237,10 +237,33 @@ pub fn draw(ui: &mut Ui, m: &mut M) {
     ui.cv.fill(side, t.panel.alpha(0.96));
     ui.cv.fill(R::new(SIDEBAR - 1, 0, 1, h), t.border);
     ui.text_in(nemo_px::font::px(24), R::new(14, 10, SIDEBAR - 20, 30), "Monitor", t.text_hi);
-    let row_h = ((h - 56) / TABS.len() as i32).clamp(22, 32);
+    let row_h = ((h - 150) / TABS.len() as i32).clamp(22, 30);
     for (i, (name, icon)) in TABS.iter().enumerate() {
-        let r = R::new(8, 50 + i as i32 * row_h, SIDEBAR - 16, row_h - 2);
-        ui.button(r, name, icon, nemo_px::ui::Tone::Ghost, i == m.tab, true, Act::Tab(i));
+        let r = R::new(0, 48 + i as i32 * row_h, SIDEBAR - 1, row_h);
+        let on = i == m.tab;
+        let hov = ui.hover(r);
+        if on {
+            ui.cv.fill(r, t.selection);
+            ui.cv.fill(R::new(0, r.y, 3, r.h), t.red);
+        } else if hov {
+            ui.cv.fill(r, t.surface_hi.alpha(0.5));
+        }
+        ui.cv.icon(icon, 14, r.y + (r.h - 14) / 2, 2, if on { t.red } else { t.text_dim });
+        ui.text_in(crate::kit::BODY, R::new(40, r.y, SIDEBAR - 48, r.h), &name.to_lowercase(), if on { t.text_hi } else { t.text });
+        ui.zone(r, Act::Tab(i), Cur::Pointer);
+    }
+    // live: the two numbers people look at most, always visible
+    if let Some(s) = &m.snap {
+        let by = h - 92;
+        ui.cv.fill(R::new(10, by - 8, SIDEBAR - 21, 1), t.border);
+        let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
+        for (k, (label, v)) in [("cpu", s.cpu_total / 100.0), ("memory", mem)].into_iter().enumerate() {
+            let y0 = by + k as i32 * 40;
+            ui.text_in(crate::kit::BODY, R::new(14, y0, 90, 18), label, t.text_dim);
+            ui.text_right(crate::kit::BODY, R::new(SIDEBAR - 80, y0, 64, 18), &format!("{:.0} %", v * 100.0), t.text);
+            let c = if v > 0.85 { t.err } else if v > 0.6 { t.warn } else { t.red };
+            ui.cv.gauge(R::new(14, y0 + 20, SIDEBAR - 36, 8), 14, v, c, t.surface_hi, 2);
+        }
     }
     // the page
     let area = R::new(SIDEBAR, 0, w - SIDEBAR, h);

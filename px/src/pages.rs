@@ -87,21 +87,18 @@ fn overview(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     let disk = s.disks.iter().find(|d| d.mount == "/").or_else(|| s.disks.first());
     let dused = disk.map(|d| 100.0 - d.avail as f32 * 100.0 / d.total.max(1) as f32).unwrap_or(0.0);
     let net = s.net_rx_bps + s.net_tx_bps;
-    let tile = |name: &str, frac: f32, mood: Mood, word: String, line: String, tab: usize| -> Vec<B> {
-        vec![B::H(name.into()), B::Bar(word, frac, format!("{:.0} %", frac * 100.0), mood), B::T(line, Mood::Dim), B::Btns(vec![("See more".into(), Act::Tab(tab), Tone::Plain, true)])]
-    };
     let cpu = s.cpu_total / 100.0;
-    let left = vec![
-        tile("Speed", cpu, load_mood(s.cpu_total, 60.0, 85.0), words(cpu, "Calm", "Busy", "Maxed"), format!("The processor is {} busy.", if cpu < 0.4 { "barely" } else if cpu < 0.8 { "fairly" } else { "very" }), 3),
-        tile("Storage", dused / 100.0, load_mood(dused, 82.0, 92.0), words(dused / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} free on the main disk.", disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default()), 8),
+    let h_cpu: Vec<f32> = m.hist.cpu.iter().cloned().collect();
+    let h_mem: Vec<f32> = m.hist.mem.iter().cloned().collect();
+    let ts = vec![
+        Tile { icon: "bolt", name: "speed".into(), big: format!("{:.0}", s.cpu_total), unit: "%".into(), sub: format!("{}: the processor is {} busy.", words(cpu, "calm", "busy", "maxed"), if cpu < 0.4 { "barely" } else if cpu < 0.8 { "fairly" } else { "very" }), frac: cpu, mood: load_mood(s.cpu_total, 60.0, 85.0), hist: h_cpu, act: Act::Tab(3) },
+        Tile { icon: "tile", name: "memory".into(), big: format!("{mem:.0}"), unit: "%".into(), sub: format!("{} of {} in use.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), frac: mem / 100.0, mood: load_mood(mem, 75.0, 90.0), hist: h_mem, act: Act::Tab(3) },
+        Tile { icon: "folder", name: "storage".into(), big: format!("{dused:.0}"), unit: "% full".into(), sub: format!("{} free on the main disk.", disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default()), frac: dused / 100.0, mood: load_mood(dused, 82.0, 92.0), hist: vec![], act: Act::Tab(8) },
+        Tile { icon: "send", name: "internet".into(), big: if net > 100_000 { level::rate(net).split(' ').next().unwrap_or("0").to_string() } else { "0".into() }, unit: if net > 100_000 { level::rate(net).split(' ').nth(1).unwrap_or("").to_string() } else { "quiet".into() }, sub: format!("{} down, {} up.", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps)), frac: (net as f32 / 5e6).min(1.0), mood: Mood::Info, hist: vec![], act: Act::Tab(9) },
     ];
-    let right = vec![
-        tile("Memory", mem / 100.0, load_mood(mem, 75.0, 90.0), words(mem / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} in use.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), 3),
-        tile("Internet", (net as f32 / 5e6).min(1.0), Mood::Info, if net > 100_000 { "Active".into() } else { "Quiet".into() }, format!("{} down, {} up.", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps)), 9),
-    ];
-    y = columns(ui, x, y, w, &left, &right);
+    y += tiles(ui, x, y, w, &ts);
     // what to look at
-    let mut todo: Vec<B> = vec![B::H("Worth a look".into())];
+    let mut todo: Vec<B> = vec![B::Hi("check", "Worth a look".into())];
     let mut any = false;
     for (i, c) in m.findings.iter().filter(|c| c.sev != Sev::Good).take(6).enumerate() {
         any = true;
@@ -126,12 +123,12 @@ fn overview(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     }
     let mut v: Vec<(String, (f64, u64))> = by.into_iter().collect();
     v.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
-    let mut c1 = vec![B::H("Busiest programs".into())];
+    let mut c1 = vec![B::Hi("bolt", "Busiest programs".into())];
     for (n, (c, _)) in v.iter().take(5) {
         c1.push(B::Kv(n.clone(), format!("{c:.0} %"), Mood::Plain));
     }
     v.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
-    let mut c2 = vec![B::H("Most memory".into())];
+    let mut c2 = vec![B::Hi("tile", "Most memory".into())];
     for (n, (_, mem)) in v.iter().take(5) {
         c2.push(B::Kv(n.clone(), level::bytes_words(*mem), Mood::Plain));
     }
@@ -209,10 +206,10 @@ fn processes(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     let Some(s) = m.snap.clone() else { return y };
     let mut by: Vec<&nemo_monitor_core::data::ProcInfo> = s.procs.iter().collect();
     by.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem)));
-    let mut list = vec![B::H(format!("{} processes", by.len()))];
+    let mut list = vec![B::Hi("term", format!("{} processes · bar = share of the processor and of memory", by.len()))];
     for p in by.iter().take(40) {
         let sel = m.sel == Some(p.pid as usize);
-        list.push(B::Row(format!("{} ({})", p.name, p.pid), format!("{:.0} %   {}", p.cpu, level::bytes_words(p.mem)), Act::Pick(p.pid as usize), sel, Mood::Plain));
+        list.push(B::Proc(format!("{} ({})", p.name, p.pid), p.cpu, level::bytes_words(p.mem), (p.mem as f32 / s.mem_total.max(1) as f32 * 8.0).min(1.0), Act::Pick(p.pid as usize), sel));
     }
     let mut cards = vec![];
     if let Some(p) = m.sel.and_then(|pid| s.procs.iter().find(|p| p.pid as usize == pid)) {
@@ -240,13 +237,20 @@ fn performance(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     let cpu: Vec<f32> = m.hist.cpu.iter().cloned().collect();
     let mem: Vec<f32> = m.hist.mem.iter().cloned().collect();
     let cards = vec![
-        vec![B::H("Processor".into()), B::Chart(cpu.clone(), (cpu.iter().cloned().fold(0.0, f32::max) * 1.4).clamp(20.0, 100.0), format!("now {:.0} %", cpu.last().copied().unwrap_or(0.0)), Mood::Info)],
-        vec![B::H("Memory".into()), B::Chart(mem.clone(), 100.0, format!("now {:.0} %", mem.last().copied().unwrap_or(0.0)), Mood::Good)],
+        vec![B::Hi("bolt", "Processor".into()), B::Chart(cpu.clone(), (cpu.iter().cloned().fold(0.0, f32::max) * 1.4).clamp(20.0, 100.0), format!("now {:.0} %", cpu.last().copied().unwrap_or(0.0)), Mood::Info)],
+        vec![B::Hi("tile", "Memory".into()), B::Chart(mem.clone(), 100.0, format!("now {:.0} %", mem.last().copied().unwrap_or(0.0)), Mood::Good)],
     ];
     let mut y = stack(ui, x, y, w, &cards);
+    if let Some(s) = &m.snap {
+        let mut c = vec![B::Hi("gauge", format!("Cores · {} threads", s.cores.len()))];
+        for (i, v) in s.cores.iter().enumerate() {
+            c.push(B::Bar(format!("core {i}"), v / 100.0, format!("{v:.0} %"), load_mood(*v, 60.0, 85.0)));
+        }
+        y += card(ui, x, y, w, &c) + GAP;
+    }
     // power and temperature, measured, from the readings
     let h = m.hub.lock().map(|h| h.latest.clone()).unwrap_or_default();
-    let mut c = vec![B::H("Power and heat".into())];
+    let mut c = vec![B::Hi("sun", "Power and heat".into())];
     for id in ["bat.power_w", "bat.percent", "cpu.power.pkg_w"] {
         if let Some(r) = h.iter().find(|r| r.id == id) {
             c.push(B::Kv(r.label.clone(), r.shown(), if r.is_ok() { Mood::Plain } else { Mood::Dim }));
@@ -423,11 +427,11 @@ fn settings(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     let y = title(ui, x, y, w, "Settings", "The monitor's own history. Recording is off until you turn it on; it stays on this computer.");
     let (readings, events) = m.hub.lock().ok().and_then(|h| h.store.clone()).and_then(|s| s.lock().ok().map(|g| g.count())).unwrap_or((0, 0));
     let rec = m.prefs.record;
-    let mut c1 = vec![B::H("History".into()), B::T("It holds numbers (load, memory, temperatures, battery, disk), the names of the busiest programs and events such as crashes. Nothing is sent anywhere.".into(), Mood::Dim), B::Kv("Recording".into(), if rec { "on".into() } else { "off".into() }, if rec { Mood::Good } else { Mood::Dim }), B::Btns(vec![(if rec { "Turn recording off".into() } else { "Turn recording on".into() }, Act::Btn("rec"), Tone::Primary, true)])];
+    let mut c1 = vec![B::Hi("leaf", "History".into()), B::T("It holds numbers (load, memory, temperatures, battery, disk), the names of the busiest programs and events such as crashes. Nothing is sent anywhere.".into(), Mood::Dim), B::Kv("Recording".into(), if rec { "on".into() } else { "off".into() }, if rec { Mood::Good } else { Mood::Dim }), B::Btns(vec![(if rec { "Turn recording off".into() } else { "Turn recording on".into() }, Act::Btn("rec"), Tone::Primary, true)])];
     c1.push(B::Gap(6));
     c1.push(B::Kv("Keep for".into(), format!("{} days", m.prefs.keep_days), Mood::Plain));
     c1.push(B::Btns([7i64, 30, 90, 365].iter().map(|d| (format!("{d} days"), Act::Btn(match d { 7 => "keep7", 30 => "keep30", 90 => "keep90", _ => "keep365" }), if m.prefs.keep_days == *d { Tone::Primary } else { Tone::Plain }, true)).collect()));
-    let mut c2 = vec![B::H("The history file".into()), B::Kv("Readings kept".into(), readings.to_string(), Mood::Plain), B::Kv("Events kept".into(), events.to_string(), Mood::Plain)];
+    let mut c2 = vec![B::Hi("folder", "The history file".into()), B::Kv("Readings kept".into(), readings.to_string(), Mood::Plain), B::Kv("Events kept".into(), events.to_string(), Mood::Plain)];
     c2.push(B::Btns(vec![("Export as CSV".into(), Act::Btn("export"), Tone::Plain, true), ("Forget everything".into(), Act::Btn("forget"), Tone::Danger, true)]));
     if m.confirm {
         c2.push(B::T("Erase every reading, event and finding? This cannot be undone.".into(), Mood::Warn));
