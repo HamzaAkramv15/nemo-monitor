@@ -131,11 +131,11 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     let pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
-            stat(ui, level.pick("In use", "Used", "Used"), &if level == Level::Beginner { level::bytes_words(s.mem_used) } else { level::bytes(s.mem_used) }, load_color(pct, 75.0, 90.0));
+            stat(ui, level.pick("In use", "Used", "Used"), &if level == Level::Beginner { level::bytes_words(s.mem_used) } else { level::bytes(s.mem_used) }, super::memory_color(c));
             ui.add_space(24.0);
             stat(ui, level.pick("Total", "Installed", "Physical"), &level::bytes(s.mem_total), c_text());
             ui.add_space(24.0);
-            stat(ui, level.pick("Overflow on drive", "Swap used", "Swap used / total"), &if level == Level::Advanced { format!("{} / {}", level::bytes(s.swap_used), level::bytes(s.swap_total)) } else { level::bytes(s.swap_used) }, if s.swap_used > 2_000_000_000 { c_warn() } else { c_text() });
+            stat(ui, level.pick("Overflow on drive", "Swap used", "Swap used / total"), &if level == Level::Advanced { format!("{} / {}", level::bytes(s.swap_used), level::bytes(s.swap_total)) } else { level::bytes(s.swap_used) }, c_text());
         });
         ui.add_space(8.0);
         // Linux: in use by programs / kept ready to speed things up (cache, given back when a program asks) / empty
@@ -181,7 +181,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
                 dim(ui, format!("File-backed {} · Anonymous {} · Swapins {} · Swapouts {} · page size {} B", level::bytes(vm.file_backed * ps), level::bytes(vm.anonymous * ps), vm.swapins, vm.swapouts, ps));
             }
         } else {
-            stacked_bar(ui, &[(pct / 100.0, load_color(pct, 75.0, 90.0))], 22.0);
+            stacked_bar(ui, &[(pct / 100.0, super::memory_color(c))], 22.0);
             dim(ui, level.pick(
                 if pct < 70.0 { "The desk has plenty of room." } else if pct < 90.0 { "The desk is getting full, but the system manages that well." } else { "The desk is almost full - things may feel slow." },
                 "",
