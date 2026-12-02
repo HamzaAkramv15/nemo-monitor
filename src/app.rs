@@ -63,7 +63,8 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::theme::apply(&cc.egui_ctx);
         let shared: SharedRef = Arc::new(Mutex::new(Shared::default()));
-        data::spawn(shared.clone(), Some(cc.egui_ctx.clone()));
+        let repaint = cc.egui_ctx.clone();
+        data::spawn(shared.clone(), Some(std::sync::Arc::new(move || repaint.request_repaint())));
         // Optional start-up overrides (handy for demos and screenshots).
         let tab = match std::env::var("NEMO_MONITOR_TAB").ok().as_deref() {
             Some("health") => Tab::Health,

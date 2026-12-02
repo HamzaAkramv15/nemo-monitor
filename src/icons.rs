@@ -3,27 +3,7 @@
 
 use eframe::egui::{vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Icon {
-    Overview,
-    Health,
-    Processes,
-    Performance,
-    Startup,
-    Storage,
-    Network,
-    Diagnostics,
-    Good,
-    Note,
-    Warn,
-    Bad,
-    Cpu,
-    Memory,
-    Battery,
-    System,
-    Cleanup,
-    History,
-}
+pub use nemo_monitor_core::icon::Icon;
 
 /// the desktop's own 7x7 pixel icon for a screen's icon, when it has one (the others stay drawn as lines)
 fn pixel_name(icon: Icon) -> Option<&'static str> {

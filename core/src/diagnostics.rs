@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::data::{Slow, Snapshot};
-use crate::icons::Icon;
+use crate::icon::Icon;
 use crate::level::{bytes, duration_words, rate};
 use crate::state::{History, Tab};
 

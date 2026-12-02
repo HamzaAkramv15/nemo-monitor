@@ -1,21 +1,10 @@
+pub use nemo_monitor_core::{cleanup, crashes, data, diagnostics, history, knowledge, level, linux, nemo, report, state, why};
 mod app;
-mod linux;
-mod nemo;
-mod data;
-mod cleanup;
-mod crashes;
-mod diagnostics;
 mod glossary;
-mod history;
 mod icons;
-mod knowledge;
-mod level;
-mod state;
 mod table;
 mod theme;
 mod ui;
-mod report;
-mod why;
 mod widgets;
 
 /// Headless background recorder (`Nemo Monitor --collect`): samples the system once a minute.

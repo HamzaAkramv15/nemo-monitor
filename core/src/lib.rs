@@ -1,0 +1,29 @@
+//! Nemo Monitor's core: everything that is not a window. The collectors read the machine, the history keeps what they read, the diagnostics and the
+//! explanations say what it means, `nemo` asks the desktop about its own health. The app (a separate crate) only draws this.
+//! Nothing in here may depend on a UI crate: `cargo tree -p nemo-monitor-core` shows no egui, and a test checks it.
+
+pub mod cleanup;
+pub mod crashes;
+pub mod data;
+pub mod diagnostics;
+pub mod history;
+pub mod icon;
+pub mod knowledge;
+pub mod level;
+pub mod linux;
+pub mod nemo;
+pub mod report;
+pub mod state;
+pub mod why;
+
+#[cfg(test)]
+mod tests {
+    /// the promise in the header: no UI crate among the core's dependencies
+    #[test]
+    fn the_core_has_no_ui_dependency() {
+        let manifest = include_str!("../Cargo.toml");
+        for ui in ["egui", "eframe", "winit", "wgpu", "glow", "image"] {
+            assert!(!manifest.contains(ui), "{ui} must not be a dependency of the core");
+        }
+    }
+}

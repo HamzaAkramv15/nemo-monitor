@@ -5,6 +5,7 @@ edition = "2021"
 description = "Nemo Monitor: a system monitor that explains itself, in the look of the Nemo desktop (a fork of TaskLens)"
 
 [dependencies]
+nemo-monitor-core = { path = "core" }
 eframe = "0.31"
 sysinfo = "0.33"
 plist = "1"
@@ -12,6 +13,9 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 # the palette, the corner style and the fonts of the Nemo desktop (the same files every Nemo app reads)
 nemo-px = { git = "https://github.com/HamzaAkramv15/nemo", tag = "px-v3.2.2" }
+
+[workspace]
+members = ["core"]
 
 [profile.release]
 opt-level = 3

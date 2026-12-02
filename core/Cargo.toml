@@ -1,0 +1,12 @@
+[package]
+name = "nemo-monitor-core"
+version = "0.1.0"
+edition = "2021"
+description = "Nemo Monitor without a window: the collectors, the history, the explanations and the desktop's health (no UI crate in here)"
+
+[dependencies]
+sysinfo = "0.33"
+plist = "1"
+serde_json = "1"
+# the paths and the time of the Nemo desktop (the same files every Nemo app reads)
+nemo-px = { git = "https://github.com/HamzaAkramv15/nemo", tag = "px-v3.2.2" }

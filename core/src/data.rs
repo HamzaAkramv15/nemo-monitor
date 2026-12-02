@@ -278,11 +278,12 @@ fn app_group(exe: &str, name: &str) -> String {
     name.to_string()
 }
 
-pub type Repaint = Option<eframe::egui::Context>;
+/// asked to be called whenever new readings are ready (the app asks its window to repaint)
+pub type Repaint = Option<std::sync::Arc<dyn Fn() + Send + Sync>>;
 
 fn kick(r: &Repaint) {
     if let Some(c) = r {
-        c.request_repaint();
+        c();
     }
 }
 

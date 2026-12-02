@@ -1926,6 +1926,17 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "image",
+ "nemo-monitor-core",
+ "nemo-px",
+ "plist",
+ "serde_json",
+ "sysinfo",
+]
+
+[[package]]
+name = "nemo-monitor-core"
+version = "0.1.0"
+dependencies = [
  "nemo-px",
  "plist",
  "serde_json",
