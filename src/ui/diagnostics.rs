@@ -155,10 +155,10 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, (i + 1).to_string(), egui::FontId::proportional(14.0), sev_color(ch.sev));
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(16.0).strong());
+                            ui.label(RichText::new(crate::i18n::tn(&ch.title)).size(16.0).strong());
                             status_chip(ui, ch.sev, sev_word_plain(ch.sev));
                         });
-                        ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.b)).color(c_text())).wrap());
+                        ui.add(egui::Label::new(RichText::new(crate::i18n::tn(&ch.b)).color(c_text())).wrap());
                         if !ch.steps.is_empty() {
                             ui.add_space(S1);
                             for (n, s) in ch.steps.iter().enumerate() {
@@ -190,9 +190,9 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             for ch in c.findings.iter().filter(|x| x.cat == cat) {
                 ui.horizontal(|ui| {
                     status_icon(ui, ch.sev, 18.0);
-                    ui.label(RichText::new(crate::i18n::tr(&ch.title)).strong());
+                    ui.label(RichText::new(crate::i18n::tn(&ch.title)).strong());
                 });
-                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.b)).color(c_dim())).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tn(&ch.b)).color(c_dim())).wrap());
                 if ch.sev != Sev::Good {
                     for step in ch.steps.iter().take(3) {
                         ui.add(egui::Label::new(format!("   \u{2022}  {}", crate::i18n::tr(step))).wrap());
@@ -250,7 +250,7 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
                 v
             };
             for ch in worst_first.iter().take(2) {
-                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.short)).color(c_dim()).size(13.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tn(&ch.short)).color(c_dim()).size(13.0)).wrap());
             }
             ui.add_space(S1);
             if small_btn(ui, if selected { "Close" } else { "What was found" }).clicked() {
@@ -372,7 +372,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         pill(ui, ch.cat.name(), c_dim());
                     });
                     ui.add_space(S1);
-                    ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(18.0).strong());
+                    ui.label(RichText::new(crate::i18n::tn(&ch.title)).size(18.0).strong());
                     ui.add_space(S1);
                     explain(ui, Level::Intermediate, &ch.b, &ch.i, &ch.a);
                     ui.add_space(S2);
@@ -534,9 +534,9 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     pill(ui, ch.cat.name(), c_dim());
                     pill(ui, ch.id, c_faint());
                 });
-                ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(20.0).strong());
+                ui.label(RichText::new(crate::i18n::tn(&ch.title)).size(20.0).strong());
                 ui.add_space(S1);
-                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.a)).color(c_text())).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tn(&ch.a)).color(c_text())).wrap());
                 ui.add_space(S3);
                 small_caps(ui, "Evidence and provenance");
                 egui::Grid::new("evidence").num_columns(4).spacing([S4, 5.0]).striped(false).show(ui, |ui| {

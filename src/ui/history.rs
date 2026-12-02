@@ -408,7 +408,7 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
                 _ => true,
             })
             .collect();
-        dim(ui, format!("{} reports in the last 30 days", list.len()));
+        dim(ui, crate::i18n::trf("{} reports in the last 30 days", &[&list.len().to_string()]));
         egui::ScrollArea::vertical().id_salt("crash_scroll").max_height(520.0).auto_shrink([false, false]).show(ui, |ui| {
             for (i, r) in list.iter().take(40).enumerate() {
                 egui::Frame::new().fill(c_inset()).corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {

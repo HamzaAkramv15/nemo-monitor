@@ -128,7 +128,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
                 });
             });
             if level != Level::Beginner {
-                dim(ui, format!("Address {}", n.ips.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
+                dim(ui, crate::i18n::trf("Address {}", &[&n.ips.iter().take(3).cloned().collect::<Vec<_>>().join(", ")]));
             }
             if level == Level::Advanced {
                 dim(ui, format!("MAC {} · errors in/out {}/{} · total {} / {}", n.mac, n.rx_err, n.tx_err, level::bytes(n.rx_total), level::bytes(n.tx_total)));

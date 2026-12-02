@@ -424,7 +424,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
 
     // ---- per-core heat strip
     card(ui, |ui| {
-        section(ui, Icon::Cpu, &format!("Per-core load - {} logical cores{}", s.cores.len(), match (hw.perf_cores, hw.eff_cores) { (Some(p), Some(e)) => format!(" ({} performance + {} efficiency)", p, e), _ => String::new() }));
+        section(ui, Icon::Cpu, &format!("{}{}", crate::i18n::trf("Per-core load - {} logical cores", &[&s.cores.len().to_string()]), match (hw.perf_cores, hw.eff_cores) { (Some(p), Some(e)) => crate::i18n::trf(" ({} performance + {} efficiency)", &[&p.to_string(), &e.to_string()]), _ => String::new() }));
         heat_strip(ui, &s.cores);
     });
     ui.add_space(S3);

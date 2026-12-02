@@ -70,6 +70,23 @@ pub fn tr_about(s: &str) -> String {
     }
 }
 
+/// like `tr`, for a sentence that starts with a number ("17 crash report(s) this week."): the template with the number taken out is what is in the table
+pub fn tn(s: &str) -> String {
+    let t = tr(s);
+    if t != s {
+        return t.to_string();
+    }
+    let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if !digits.is_empty() && s[digits.len()..].starts_with(' ') {
+        let template = format!("{{}}{}", &s[digits.len()..]);
+        let out = tr(&template);
+        if out != template {
+            return out.replacen("{}", &digits, 1);
+        }
+    }
+    s.to_string()
+}
+
 /// translate the English template, then put the values in: `trf("{} of {} in use", &[a, b])`
 pub fn trf(template: &str, args: &[&str]) -> String {
     let mut out = String::new();
@@ -112,5 +129,20 @@ mod tests {
         let only_ru: Vec<_> = r.difference(&p).collect();
         let only_pt: Vec<_> = p.difference(&r).collect();
         assert!(only_ru.is_empty() && only_pt.is_empty(), "missing in pt-br: {only_ru:?}; missing in ru: {only_pt:?}");
+    }
+}
+
+#[cfg(test)]
+mod tn_tests {
+    #[test]
+    fn a_sentence_that_starts_with_a_number_finds_its_template() {
+        // the language is a process-wide setting, so one test sets it, checks both languages and puts it back
+        super::set("ru");
+        assert_eq!(super::tn("17 crash report(s) this week."), "Отчётов о сбоях за неделю: 17.");
+        assert_eq!(super::tn("no number here"), "no number here", "a sentence without a template is left alone");
+        assert_eq!(super::tn(""), "");
+        super::set("en");
+        assert_eq!(super::tn("17 crash report(s) this week."), "17 crash report(s) this week.");
+        super::set("");
     }
 }
