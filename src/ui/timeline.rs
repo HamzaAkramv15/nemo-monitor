@@ -1,0 +1,178 @@
+//! Timeline: one reading over a span of time, and under it the events of that span (crashes, failures, heat, the desktop's findings appearing and clearing),
+//! so "the computer felt slow at 14:32" can be set next to "memory waiting went up at 14:31" and "the shell restarted at 14:30". Built from the stored history only.
+
+use std::collections::VecDeque;
+
+use eframe::egui::{RichText, Ui};
+use nemo_monitor_core::metric::{fmt, now_ms, Unit};
+use nemo_monitor_core::store::Point;
+
+use super::Env;
+use crate::theme::*;
+use crate::widgets::*;
+
+const RANGES: [(&str, i64); 5] = [("1 hour", 3_600_000), ("6 hours", 6 * 3_600_000), ("24 hours", 24 * 3_600_000), ("7 days", 7 * 86_400_000), ("30 days", 30 * 86_400_000)];
+
+#[derive(Default)]
+pub struct TimelineState {
+    range: usize,
+    metric: usize,
+}
+
+/// (id, label, unit) of what can be charted, for the readings this computer has
+pub fn choices(env: &Env) -> Vec<(String, String, Unit)> {
+    let mut v: Vec<(String, String, Unit)> = vec![];
+    let has = |id: &str| env.latest.iter().any(|m| m.id == id && m.is_ok());
+    for (id, label, unit) in [("cpu.load1", "Load", Unit::Count), ("mem.used_pct", "Memory in use", Unit::Percent), ("mem.psi.some.avg10", "Waiting for memory", Unit::Percent), ("swap.used_pct", "Swap in use", Unit::Percent), ("cpu.freq.mhz", "Processor speed", Unit::Megahertz), ("bat.power_w", "Power drawn", Unit::Watt), ("bat.percent", "Battery charge", Unit::Percent)] {
+        if has(id) {
+            v.push((id.into(), label.into(), unit));
+        }
+    }
+    if let Some(m) = nemo_monitor_core::collect::sensors::cpu_package(&env.latest) {
+        v.push((m.id.clone(), "Processor temperature".into(), Unit::Celsius));
+    }
+    for m in env.latest.iter().filter(|m| m.is_ok() && m.id.starts_with("disk.") && m.id.ends_with(".util_pct")) {
+        v.push((m.id.clone(), "Disk busy".into(), Unit::Percent));
+        break;
+    }
+    for m in env.latest.iter().filter(|m| m.is_ok() && m.id.starts_with("disk.") && m.id.ends_with("write_lat_ms")) {
+        v.push((m.id.clone(), "Disk write wait".into(), Unit::Millis));
+        break;
+    }
+    v
+}
+
+/// equal steps over [from, to]: each the average of the points in it; a step with none repeats the one before (the chart needs a value at every step)
+pub fn resample(p: &[Point], from: i64, to: i64, n: usize) -> VecDeque<f32> {
+    let mut out = VecDeque::with_capacity(n);
+    if n == 0 || to <= from {
+        return out;
+    }
+    let step = (to - from) as f64 / n as f64;
+    let mut sums = vec![(0.0f64, 0u32); n];
+    for pt in p.iter().filter(|x| x.at_ms >= from && x.at_ms <= to) {
+        let i = (((pt.at_ms - from) as f64 / step) as usize).min(n - 1);
+        sums[i].0 += pt.avg;
+        sums[i].1 += 1;
+    }
+    let mut last: Option<f32> = None;
+    for (s, c) in sums {
+        let v = if c > 0 { Some((s / c as f64) as f32) } else { last };
+        if let Some(v) = v {
+            last = Some(v);
+            out.push_back(v);
+        } else {
+            // before the first reading: nothing to show yet
+            out.push_back(f32::NAN);
+        }
+    }
+    // the chart cannot draw a gap: trim the leading steps with no data
+    while out.front().is_some_and(|v| v.is_nan()) {
+        out.pop_front();
+    }
+    out
+}
+
+fn when(ms: i64) -> String {
+    let tm = nemo_px::time::local_tm(ms / 1000);
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.year, tm.mon, tm.day, tm.hour, tm.min)
+}
+
+pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState) {
+    let Some(store) = env.store.clone() else { return dim(ui, "Starting…") };
+    let ch = choices(env);
+    if ch.is_empty() {
+        return dim(ui, "No readings yet.");
+    }
+    st.metric = st.metric.min(ch.len() - 1);
+    if let Some(i) = chips(ui, &RANGES.iter().map(|r| r.0).collect::<Vec<_>>(), st.range, c_accent()) {
+        st.range = i;
+    }
+    ui.add_space(S1);
+    if let Some(i) = chips(ui, &ch.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), st.metric, c_accent()) {
+        st.metric = i;
+    }
+    ui.add_space(S2);
+    let (id, label, unit) = ch[st.metric].clone();
+    let now = now_ms() as i64;
+    let span = RANGES[st.range].1;
+    let (pts, events) = match store.lock() {
+        Ok(g) => (g.series(&id, now - span, now, 400).unwrap_or_default(), g.events(now - span, now).unwrap_or_default()),
+        Err(_) => (vec![], vec![]),
+    };
+    card(ui, |ui| {
+        ui.label(RichText::new(&label).size(15.0).strong());
+        if pts.len() < 3 {
+            dim(ui, if env.recording { "Not enough readings in this span yet." } else { "Only the readings since this window opened exist: turn recording on (Settings) to keep a history." });
+        } else {
+            let data = resample(&pts, now - span, now, 240);
+            let max = data.iter().cloned().fold(0.0_f32, f32::max).max(1e-3);
+            let f = move |v: f32| fmt(v as f64, unit);
+            line_chart_t(ui, &[Series { data: &data, color: c_accent(), name: &label }], max * 1.1, 160.0, 240, &f, span as f32 / 1000.0 / 240.0);
+            let (lo, hi) = (pts.iter().map(|p| p.min).fold(f64::MAX, f64::min), pts.iter().map(|p| p.max).fold(f64::MIN, f64::max));
+            let avg = pts.iter().map(|p| p.avg).sum::<f64>() / pts.len() as f64;
+            dim(ui, format!("lowest {} · average {} · highest {}", fmt(lo, unit), fmt(avg, unit), fmt(hi, unit)));
+        }
+    });
+    ui.add_space(S3);
+    section(ui, crate::icons::Icon::History, "What happened in this span");
+    if events.is_empty() {
+        dim(ui, "No events recorded in this span. (Crashes, failures, heat and changes the desktop reports appear here once something is recording.)");
+    }
+    card(ui, |ui| {
+        for e in events.iter().rev().take(60) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(mono(when(e.at_ms)));
+                let c = match e.severity.as_str() {
+                    "error" => c_bad(),
+                    "warning" => c_warn(),
+                    _ => c_info(),
+                };
+                pill(ui, &e.kind, c);
+                ui.label(RichText::new(&e.title).strong());
+                if !e.detail.is_empty() {
+                    ui.label(RichText::new(&e.detail).color(c_dim()));
+                }
+            });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(at: i64, v: f64) -> Point {
+        Point { at_ms: at, avg: v, min: v, max: v }
+    }
+
+    #[test]
+    fn resampling_averages_each_step_and_repeats_across_gaps() {
+        let pts = [p(100, 1.0), p(150, 3.0), p(900, 10.0)];
+        let r = resample(&pts, 0, 1000, 10);
+        assert_eq!(r.len(), 10);
+        assert_eq!(r[1], 2.0, "the average of the two points in step 1");
+        assert_eq!(r[2], 2.0, "a gap repeats the one before");
+        assert_eq!(r[9], 10.0);
+    }
+
+    #[test]
+    fn steps_before_the_first_reading_are_dropped_not_drawn_as_zero() {
+        let r = resample(&[p(800, 5.0), p(900, 7.0)], 0, 1000, 10);
+        assert!(r.iter().all(|v| !v.is_nan()));
+        assert_eq!(r.len(), 2, "only the steps from the first reading on");
+        assert!(resample(&[], 0, 1000, 10).is_empty());
+        assert!(resample(&[p(1, 1.0)], 5, 5, 10).is_empty());
+    }
+
+    #[test]
+    fn the_choices_follow_the_readings_the_machine_has() {
+        use nemo_monitor_core::metric::Metric;
+        let mut env = Env::default();
+        assert!(choices(&env).is_empty());
+        env.latest = vec![Metric::ok("cpu.load1", "l", 1.0, Unit::Count, "t", 1), Metric::ok("temp.coretemp.package_id_0", "t", 50.0, Unit::Celsius, "t", 1), Metric::ok("disk.nvme0n1.util_pct", "d", 2.0, Unit::Percent, "t", 1), Metric::gone("bat.power_w", "b", Unit::Watt, "t", "x", 1)];
+        let c = choices(&env);
+        let ids: Vec<&str> = c.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(ids, ["cpu.load1", "temp.coretemp.package_id_0", "disk.nvme0n1.util_pct"], "an unavailable reading is not offered as a chart");
+    }
+}

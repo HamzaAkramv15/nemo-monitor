@@ -4,6 +4,11 @@
 pub enum Icon {
     Overview,
     Health,
+    Details,
+    Timeline,
+    Investigate,
+    Hardware,
+    Settings,
     Processes,
     Performance,
     Startup,

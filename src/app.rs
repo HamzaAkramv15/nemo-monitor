@@ -37,6 +37,13 @@ pub struct App {
     cleanup: ui::cleanup::CleanupState,
     hist_ui: ui::history::HistoryState,
     health: ui::health::HealthState,
+    hub: nemo_monitor_core::hub::HubRef,
+    env: ui::Env,
+    details: ui::details::DetailState,
+    timeline: ui::timeline::TimelineState,
+    invest: ui::investigate::InvState,
+    prefs: ui::prefs::PrefsState,
+    health_fed: Option<std::time::Instant>,
     samples: Vec<Sample>,
     usage: UsageStore,
     why: Option<Why>,
@@ -48,6 +55,11 @@ fn tab_icon(t: Tab) -> Icon {
     match t {
         Tab::Overview => Icon::Overview,
         Tab::Health => Icon::Health,
+        Tab::Details => Icon::Details,
+        Tab::Timeline => Icon::Timeline,
+        Tab::Investigate => Icon::Investigate,
+        Tab::Hardware => Icon::Hardware,
+        Tab::Settings => Icon::Settings,
         Tab::Processes => Icon::Processes,
         Tab::Performance => Icon::Performance,
         Tab::Startup => Icon::Startup,
@@ -64,10 +76,22 @@ impl App {
         crate::theme::apply(&cc.egui_ctx);
         let shared: SharedRef = Arc::new(Mutex::new(Shared::default()));
         let repaint = cc.egui_ctx.clone();
+        let hub: nemo_monitor_core::hub::HubRef = Default::default();
+        let prefs0 = nemo_monitor_core::prefs::load();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(prefs0.record));
+        {
+            let repaint = cc.egui_ctx.clone();
+            nemo_monitor_core::hub::spawn(hub.clone(), nemo_monitor_core::hub::Options { fs: nemo_monitor_core::metric::Fs::real(), path: nemo_monitor_core::store::default_path(), record: flag.clone(), every_ms: 5000, keep_days: prefs0.keep_days }, Some(Arc::new(move || repaint.request_repaint())));
+        }
         data::spawn(shared.clone(), Some(std::sync::Arc::new(move || repaint.request_repaint())));
         // Optional start-up overrides (handy for demos and screenshots).
         let tab = match std::env::var("NEMO_MONITOR_TAB").ok().as_deref() {
             Some("health") => Tab::Health,
+            Some("details") => Tab::Details,
+            Some("timeline") => Tab::Timeline,
+            Some("investigate") => Tab::Investigate,
+            Some("hardware") => Tab::Hardware,
+            Some("settings") => Tab::Settings,
             Some("processes") => Tab::Processes,
             Some("performance") => Tab::Performance,
             Some("startup") => Tab::Startup,
@@ -94,6 +118,13 @@ impl App {
             level,
             tab,
             procs: Default::default(),
+            hub,
+            env: Default::default(),
+            details: Default::default(),
+            timeline: Default::default(),
+            invest: Default::default(),
+            prefs: ui::prefs::PrefsState::new(prefs0, flag),
+            health_fed: None,
             perf: Default::default(),
             start: Default::default(),
             storage: Default::default(),
@@ -132,6 +163,24 @@ impl App {
                 }
             }
             self.hist.push(&s);
+            if sq % 5 == 0 {
+                // the busiest programs by name (threads and helpers of one program added together), for the hub's history and the investigations
+                let mut cpu: std::collections::HashMap<&str, f32> = Default::default();
+                let mut mem: std::collections::HashMap<&str, u64> = Default::default();
+                for p in &s.procs {
+                    *cpu.entry(p.name.as_str()).or_default() += p.cpu;
+                    *mem.entry(p.name.as_str()).or_default() += p.mem;
+                }
+                let mut c: Vec<(String, f32)> = cpu.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+                c.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                c.truncate(10);
+                let mut m: Vec<(String, u64)> = mem.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+                m.sort_by(|a, b| b.1.cmp(&a.1));
+                m.truncate(10);
+                if let Ok(mut h) = self.hub.lock() {
+                    h.feed_procs(c, m);
+                }
+            }
             // Persist one sample per minute unless the background collector already does it.
             if sq % 60 == 0 && !history::collector_running() {
                 let smp = Sample::from_now(&s, &self.slow);
@@ -357,6 +406,18 @@ impl eframe::App for App {
                 };
                 // a copy, so that the Health page can borrow its own state mutably while the others read the answer
                 let health_now = self.health.got.clone();
+                if let Some(f) = &health_now {
+                    // hand each new answer of the desktop to the recorder once
+                    if self.health_fed != Some(self.health.asked_at()) {
+                        self.health_fed = Some(self.health.asked_at());
+                        if let Ok(mut h) = self.hub.lock() {
+                            h.feed_slow(Some(f.clone()), None);
+                        }
+                    }
+                }
+                if let Ok(h) = self.hub.lock() {
+                    self.env = ui::Env::of(&h);
+                }
                 let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref() };
                 match self.tab {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
@@ -367,6 +428,14 @@ impl eframe::App for App {
                             match other {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),
                                 Tab::Health => ui::health::show(ui, &mut self.health),
+                                Tab::Details => ui::details::show(ui, &self.env, &mut self.details),
+                                Tab::Timeline => ui::timeline::show(ui, &self.env, &mut self.timeline),
+                                Tab::Investigate => {
+                                    let cx = ui.ctx().clone();
+                                    ui::investigate::show(ui, &self.env, &mut self.invest, &cx)
+                                }
+                                Tab::Hardware => ui::hardware::show(ui, &self.env),
+                                Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs),
                                 Tab::Performance => ui::performance::show(ui, &c, &mut self.perf),
                                 Tab::Storage => ui::storage::show(ui, &c, &mut self.storage),
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),

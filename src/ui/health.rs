@@ -18,6 +18,13 @@ use crate::widgets::*;
 /// how often the answer is asked for again while the monitor is open
 pub const EVERY: Duration = Duration::from_secs(300);
 
+impl HealthState {
+    /// when the answer in `got` was asked for (a stable stamp, so a caller can tell a new answer from the one it has seen)
+    pub fn asked_at(&self) -> Instant {
+        self.asked.unwrap_or_else(Instant::now)
+    }
+}
+
 #[derive(Default)]
 pub struct HealthState {
     rx: Option<mpsc::Receiver<Fetched>>,

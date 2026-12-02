@@ -5,9 +5,11 @@
 use crate::collect::{cpu, disk, gpu, memory, net, power, sensors};
 use crate::metric::{Fs, Metric};
 use crate::store::{Event, Store};
+use std::sync::{Arc, Mutex};
 
 pub struct Recorder {
-    pub store: Store,
+    /// shared with the window, which draws charts from it
+    pub store: Arc<Mutex<Store>>,
     fs: Fs,
     cpu_raw: Option<cpu::Raw>,
     disk_raw: Option<disk::Raw>,
@@ -27,7 +29,7 @@ fn find<'a>(v: &'a [Metric], id: &str) -> Option<&'a Metric> {
 
 impl Recorder {
     pub fn new(store: Store, fs: Fs) -> Recorder {
-        Recorder { store, fs, cpu_raw: None, disk_raw: None, net_raw: None, last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
+        Recorder { store: Arc::new(Mutex::new(store)), fs, cpu_raw: None, disk_raw: None, net_raw: None, last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
     }
 
     /// read the fast collectors and write them; returns what was read (for the screens). Events from changes are written too.
@@ -47,24 +49,24 @@ impl Recorder {
         self.net_raw = Some(nraw);
         all.extend(n);
         all.extend(gpu::collect(&self.fs, at));
-        let _ = self.store.append(&all);
+        let _ = self.store.lock().unwrap().append(&all);
         if let Some(m) = find(&all, "cpu.throttle.count") {
             let now = m.value.unwrap_or(0.0);
             if let Some(e) = crate::events::throttle(self.last_throttle, now, at as i64) {
-                let _ = self.store.add_event(&e);
+                let _ = self.store.lock().unwrap().add_event(&e);
             }
             self.last_throttle = Some(now);
         }
         if let Some(m) = find(&all, "ac.online") {
             let now = m.value.unwrap_or(0.0);
             if let Some(e) = crate::events::power_source(self.last_ac, now, at as i64) {
-                let _ = self.store.add_event(&e);
+                let _ = self.store.lock().unwrap().add_event(&e);
             }
             self.last_ac = Some(now);
         }
         // once an hour: thin the history
         if at as i64 - self.last_tidy_ms > 3_600_000 {
-            let _ = self.store.tidy(at as i64, self.keep_days);
+            let _ = self.store.lock().unwrap().tidy(at as i64, self.keep_days);
             self.last_tidy_ms = at as i64;
         }
         all
@@ -76,18 +78,18 @@ impl Recorder {
         if let Some(f) = health {
             if let Ok(h) = &f.health {
                 let rows: Vec<(String, String, String, String, String)> = h.findings.iter().map(|x| (x.id.clone(), match x.sev { crate::nemo::Sev::Info => "info", crate::nemo::Sev::Warning => "warning", crate::nemo::Sev::Error => "error" }.to_string(), x.what.clone(), x.why.clone(), x.fix.clone())).collect();
-                let _ = self.store.record_findings(at, &rows);
+                let _ = self.store.lock().unwrap().record_findings(at, &rows);
                 self.last_health_ms = at;
             }
             if let Ok(r) = &f.resilience {
                 for e in crate::events::from_resilience(r) {
-                    let _ = self.store.add_event(&e);
+                    let _ = self.store.lock().unwrap().add_event(&e);
                 }
             }
         }
         if !crashes.is_empty() {
             for e in crate::events::from_crashes(crashes) {
-                let _ = self.store.add_event(&e);
+                let _ = self.store.lock().unwrap().add_event(&e);
             }
             self.last_crash_ms = at;
         }
@@ -95,7 +97,7 @@ impl Recorder {
 
     /// an event of the person's own making (a restore, a note)
     pub fn note(&self, e: &Event) {
-        let _ = self.store.add_event(e);
+        let _ = self.store.lock().unwrap().add_event(e);
     }
 }
 
@@ -122,15 +124,15 @@ mod tests {
         let mut r = Recorder::new(Store::in_memory(), machine("1\n", "1\n"));
         let all = r.tick(1_000_000);
         assert!(all.iter().any(|m| m.id == "mem.used_pct" && m.value == Some(50.0)));
-        assert!(r.store.latest("mem.used_pct").unwrap().is_some(), "written to the history");
-        assert!(r.store.events(0, i64::MAX).unwrap().is_empty(), "the first tick has nothing to compare with");
+        assert!(r.store.lock().unwrap().latest("mem.used_pct").unwrap().is_some(), "written to the history");
+        assert!(r.store.lock().unwrap().events(0, i64::MAX).unwrap().is_empty(), "the first tick has nothing to compare with");
         r.fs = machine("4\n", "0\n");
         r.tick(1_005_000);
-        let e = r.store.events(0, i64::MAX).unwrap();
+        let e = r.store.lock().unwrap().events(0, i64::MAX).unwrap();
         assert!(e.iter().any(|x| x.kind == "throttle" && x.title.contains("3 times")), "{e:?}");
         assert!(e.iter().any(|x| x.kind == "power" && x.title.contains("battery")));
         r.tick(1_010_000);
-        assert_eq!(r.store.events(0, i64::MAX).unwrap().len(), 2, "no change, no new event");
+        assert_eq!(r.store.lock().unwrap().events(0, i64::MAX).unwrap().len(), 2, "no change, no new event");
     }
 
     #[test]
@@ -145,9 +147,9 @@ mod tests {
         };
         r.slow(100_000, Some(&f), &[]);
         r.slow(400_000, Some(&f), &[]);
-        let e = r.store.events(0, i64::MAX).unwrap();
+        let e = r.store.lock().unwrap().events(0, i64::MAX).unwrap();
         assert_eq!(e.iter().filter(|x| x.kind == "finding").count(), 1, "seen twice, written once");
         assert_eq!(e.iter().filter(|x| x.kind == "shell").count(), 1, "the same exit read twice is one event");
-        assert_eq!(r.store.finding_age("disk", 1_000_000), Some(900_000));
+        assert_eq!(r.store.lock().unwrap().finding_age("disk", 1_000_000), Some(900_000));
     }
 }

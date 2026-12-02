@@ -8,6 +8,11 @@ use crate::data::Snapshot;
 pub enum Tab {
     Overview,
     Health,
+    Details,
+    Timeline,
+    Investigate,
+    Hardware,
+    Settings,
     Processes,
     Performance,
     Startup,
@@ -19,23 +24,33 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 10] = [
+    pub const ALL: [Tab; 15] = [
         Tab::Overview,
         Tab::Health,
         Tab::Processes,
         Tab::Performance,
+        Tab::Details,
+        Tab::Timeline,
+        Tab::Investigate,
         Tab::Startup,
         Tab::Storage,
         Tab::Network,
+        Tab::Hardware,
         Tab::Cleanup,
         Tab::History,
         Tab::Diagnostics,
+        Tab::Settings,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
             Tab::Health => "Health",
+            Tab::Details => "Details",
+            Tab::Timeline => "Timeline",
+            Tab::Investigate => "Investigate",
+            Tab::Hardware => "Hardware",
+            Tab::Settings => "Settings",
             Tab::Processes => "Processes",
             Tab::Performance => "Performance",
             Tab::Startup => "Startup & Services",
@@ -51,6 +66,11 @@ impl Tab {
         match self {
             Tab::Overview => "How your computer is doing, right now",
             Tab::Health => "How the desktop is doing, as the desktop says it",
+            Tab::Details => "Every reading of the machine, with where it comes from",
+            Tab::Timeline => "Readings and events on one axis",
+            Tab::Investigate => "Ask why: slow, hot, battery, memory, disk, start, network, crashes",
+            Tab::Hardware => "What this computer is made of",
+            Tab::Settings => "History, how long to keep it, the network test",
             Tab::Processes => "Everything that is running, and what it is",
             Tab::Performance => "Processor, memory and power over time",
             Tab::Startup => "What starts by itself and keeps running",

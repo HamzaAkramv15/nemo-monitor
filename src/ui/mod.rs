@@ -1,6 +1,11 @@
 pub mod cleanup;
 pub mod diagnostics;
+pub mod details;
 pub mod health;
+pub mod hardware;
+pub mod investigate;
+pub mod prefs;
+pub mod timeline;
 pub mod history;
 pub mod network;
 pub mod overview;
@@ -27,6 +32,36 @@ pub struct Ctx<'a> {
     pub usage: &'a crate::history::UsageStore,
     /// what the desktop said about its own health (None until the first answer)
     pub health: Option<&'a crate::nemo::Fetched>,
+}
+
+/// What the new pages read of the hub, copied once per frame (a few dozen readings): the window never holds the hub's lock while it draws.
+#[derive(Clone, Default)]
+pub struct Env {
+    pub latest: Vec<nemo_monitor_core::metric::Metric>,
+    pub facts: Vec<nemo_monitor_core::collect::hw::Fact>,
+    pub store: Option<std::sync::Arc<std::sync::Mutex<nemo_monitor_core::store::Store>>>,
+    pub top_cpu: Vec<(String, f32)>,
+    pub top_mem: Vec<(String, u64)>,
+    pub recording: bool,
+    pub last_tick_ms: u64,
+    pub store_note: Option<String>,
+    pub threads: usize,
+}
+
+impl Env {
+    pub fn of(h: &nemo_monitor_core::hub::Hub) -> Env {
+        Env {
+            latest: h.latest.clone(),
+            facts: h.facts.clone(),
+            store: h.store.clone(),
+            top_cpu: h.top_cpu.clone(),
+            top_mem: h.top_mem.clone(),
+            recording: h.recording,
+            last_tick_ms: h.last_tick_ms,
+            store_note: h.store_note.clone(),
+            threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+        }
+    }
 }
 
 /// A tab asks to be switched by setting this.

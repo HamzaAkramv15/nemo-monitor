@@ -25,6 +25,21 @@ pub enum Verdict {
     NotEnoughHistory,
 }
 
+/// this computer's offset from UTC in seconds, from the local time of now (so the "hour of the day" in a baseline is the person's hour)
+pub fn tz_offset_s() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let tm = nemo_px::time::local_tm(now);
+    let local = tm.hour as i64 * 3600 + tm.min as i64 * 60 + tm.sec as i64;
+    let mut off = local - now.rem_euclid(86_400);
+    if off > 14 * 3600 {
+        off -= 86_400;
+    }
+    if off < -12 * 3600 {
+        off += 86_400;
+    }
+    off
+}
+
 pub fn median(v: &mut [f64]) -> Option<f64> {
     if v.is_empty() {
         return None;
@@ -49,7 +64,7 @@ pub fn check(store: &Store, id: &str, now_ms: i64, tz_s: i64) -> Verdict {
     let h = hour(now_ms, tz_s);
     let near = |p: &Point| { let d = (hour(p.at_ms, tz_s) - h).rem_euclid(24); d == 0 || d == 1 || d == 23 };
     // the baseline: the same hours of the earlier days, not the last two hours (they are what is being judged)
-    let mut base: Vec<f64> = pts.iter().filter(|p| p.at_ms < now_ms - 2 * 3_600_000 && near(p)).map(|p| p.avg).collect();
+    let base: Vec<f64> = pts.iter().filter(|p| p.at_ms < now_ms - 2 * 3_600_000 && near(p)).map(|p| p.avg).collect();
     let distinct_days = pts.iter().filter(|p| p.at_ms < now_ms - 2 * 3_600_000 && near(p)).map(|p| p.at_ms / day).collect::<std::collections::BTreeSet<_>>().len();
     if base.len() < 30 || distinct_days < 5 {
         return Verdict::NotEnoughHistory;
@@ -163,6 +178,13 @@ mod tests {
         }
         s.append(&v).unwrap();
         assert_eq!(check(&s, "cpu.load1", now as i64, 0), Verdict::Usual, "8.0 at noon is what noon looks like here");
+    }
+
+    #[test]
+    fn the_time_zone_offset_is_a_real_one() {
+        let o = tz_offset_s();
+        assert!((-12 * 3600..=14 * 3600).contains(&o), "{o}");
+        assert_eq!(o % 900, 0, "offsets come in quarter hours");
     }
 
     #[test]
