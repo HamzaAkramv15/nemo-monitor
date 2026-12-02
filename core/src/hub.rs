@@ -117,6 +117,9 @@ pub fn spawn(hub: HubRef, o: Options, repaint: Option<Arc<dyn Fn() + Send + Sync
                     h.store_note = aside.map(|p| format!("The history file was damaged and was replaced; the old one is kept as {}", p.display()));
                 }
                 pass(&hub, &mut rec, 60_000, &mut last_procs);
+                if on_file {
+                    crate::history::touch_window();
+                }
                 if let Some(r) = &repaint {
                     r();
                 }

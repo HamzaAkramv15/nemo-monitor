@@ -419,7 +419,11 @@ fn energy_card(ui: &mut Ui, c: &Ctx) {
         let mut live: Vec<(String, f32)> = by.into_iter().collect();
         live.sort_by(|a, b| b.1.total_cmp(&a.1));
         if live.is_empty() {
-            dim(ui, "Measuring... (the system needs a few seconds to estimate energy use).");
+            if cfg!(target_os = "linux") {
+                dim(ui, "Linux does not report energy use per program, so none is shown (and none is guessed). The whole computer's draw in watts is on Details → Power and battery, and Investigate → \"What is draining the battery?\" says what is busy while the draw is high.");
+            } else {
+                dim(ui, "Measuring... (the system needs a few seconds to estimate energy use).");
+            }
         }
         let mx = live.first().map(|x| x.1).unwrap_or(1.0).max(1.0);
         for (n, p) in live.iter().take(if level == Level::Beginner { 5 } else { 8 }) {

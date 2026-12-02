@@ -276,6 +276,20 @@ pub fn touch_collector_lock() {
     let _ = std::fs::write(collector_lock(), epoch_now().to_string());
 }
 
+pub fn window_lock() -> PathBuf {
+    dir().join("window.lock")
+}
+
+/// the open window writes its heartbeat while it records, so the background recorder stays quiet
+pub fn touch_window() {
+    let _ = std::fs::create_dir_all(dir());
+    let _ = std::fs::write(window_lock(), epoch_now().to_string());
+}
+
+pub fn window_open() -> bool {
+    std::fs::read_to_string(window_lock()).ok().and_then(|t| t.trim().parse::<u64>().ok()).map(|t| epoch_now().saturating_sub(t) < 20).unwrap_or(false)
+}
+
 /// True when a background collector wrote its heartbeat in the last 3 minutes.
 pub fn collector_running() -> bool {
     std::fs::read_to_string(collector_lock()).ok().and_then(|t| t.trim().parse::<u64>().ok()).map(|t| epoch_now().saturating_sub(t) < 180).unwrap_or(false)

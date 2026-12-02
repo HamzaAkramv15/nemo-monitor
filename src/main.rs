@@ -7,19 +7,33 @@ mod theme;
 mod ui;
 mod widgets;
 
-/// Headless background recorder (`Nemo Monitor --collect`): samples the system once a minute.
+/// Headless background recorder (`Nemo Monitor --collect`): one tick a minute through the same recorder the window uses, written to the history file.
+/// While a window is open (its heartbeat is fresh) it stays quiet, so the same minute is never written twice.
 fn collect_forever() -> ! {
     use std::sync::{Arc, Mutex};
+    use nemo_monitor_core::{recorder::Recorder, store::Store, metric::{now_ms, Fs}};
     let shared: data::SharedRef = Arc::new(Mutex::new(data::Shared::default()));
     data::spawn(shared.clone(), None);
+    let (store, _aside) = Store::open(&nemo_monitor_core::store::default_path(), now_ms() as i64);
+    let mut rec = Recorder::new(store, Fs::real());
+    let keep = nemo_monitor_core::prefs::load().keep_days;
+    rec.keep_days = keep;
+    let mut tick = 0u64;
     loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
+        tick += 1;
         if let Ok(mut g) = shared.lock() {
             if let Some(s) = g.snap.clone() {
                 history::append_sample(&history::Sample::from_now(&s, &g.slow));
             }
             if g.usage.dirty {
                 g.usage.save();
+            }
+        }
+        if !history::window_open() {
+            rec.tick(now_ms());
+            if tick % 5 == 0 {
+                rec.slow(now_ms(), Some(&nemo_monitor_core::nemo::fetch()), &[]);
             }
         }
         history::touch_collector_lock();
