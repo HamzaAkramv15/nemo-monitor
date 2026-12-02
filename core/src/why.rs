@@ -44,7 +44,6 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
     let ncores = s.cores.len().max(1) as f32;
     let cpu = History::avg(&h.cpu, 10);
     let mem_pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
-    let swap_gb = s.swap_used as f32 / 1_073_741_824.0;
     let compressed = slow.vm.as_ref().map(|v| v.compressed * v.page_size).unwrap_or(0);
     let io = History::avg(&h.disk_w, 10) + History::avg(&h.disk_r, 10);
     let load_ratio = s.load.0 as f32 / ncores;

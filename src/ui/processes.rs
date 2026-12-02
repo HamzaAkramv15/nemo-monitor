@@ -148,10 +148,6 @@ struct Group {
     lead: ProcInfo,
 }
 
-fn kind_rank_label(k: Kind) -> String {
-    crate::i18n::tr(k.label()).to_string()
-}
-
 fn kind_of_proc(p: &ProcInfo) -> Kind {
     classify::classify_cached(p).kind
 }
@@ -438,7 +434,6 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
                 let g = &groups[i];
                 let cells = match level {
                     Level::Beginner => {
-                        let info = knowledge::describe(&g.lead);
                         let share = g.cpu / ncores;
                         let (w, cc) = cpu_word(share);
                         let mf = g.mem as f32 / mem_total;

@@ -83,7 +83,7 @@ The recorder test requires an average pass under 25 ms (it measures well under t
 
 ## 11. Tests and real-interface verification
 
-- 141 core tests and 15 window tests pass (`cargo test --release --workspace`).
+- 143 core tests and 15 window tests pass (`cargo test --release --workspace`).
 - Real clicks (the driver injects pointer and key events): the seven sections by `Alt+1…7`, every Performance tab, the class filter chips, selecting a process, the view switch, the investigation window and "Show me in …", the recording switch on and off, and the process actions. Checked against the system, not the screen: **Pause** left the process in state `T`, **Lower priority** made its nice value 10, **Force end** removed it. (A first attempt appeared to work and did not: the click had landed outside the visible part of a scrolled page. The driver now scrolls to a control before clicking it, and the actions were re-run.)
 - The startup turn-off/on was tested on a temporary file and by validation of names, not by switching a real service.
 - Pictures of every page at all three levels, dark, light (beginner level), at about 560 px and about 880 px wide, and in Russian and Portuguese (the tour, plus pictures of two pages in Russian).
