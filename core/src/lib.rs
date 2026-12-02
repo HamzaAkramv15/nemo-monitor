@@ -20,6 +20,7 @@ pub mod memstate;
 pub mod metric;
 pub mod linux;
 pub mod nemo;
+pub mod peak;
 pub mod prefs;
 pub mod procact;
 pub mod recorder;

@@ -8,6 +8,7 @@ use nemo_monitor_core::metric::{fmt, now_ms, Unit};
 use nemo_monitor_core::store::Point;
 
 use super::Env;
+use crate::i18n::tr;
 use crate::theme::*;
 use crate::widgets::*;
 
@@ -123,6 +124,23 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level:
             line_chart_t(ui, &[Series { data: &data, color: c_accent(), name: &label }], max * 1.1, 160.0, 240, &f, span as f32 / 1000.0 / 240.0);
             let (lo, hi) = (pts.iter().map(|p| p.min).fold(f64::MAX, f64::min), pts.iter().map(|p| p.max).fold(f64::MIN, f64::max));
             let avg = pts.iter().map(|p| p.avg).sum::<f64>() / pts.len() as f64;
+            // the highest point, and who was busy then (from the per-program readings the recorder writes)
+            if let Some(pk) = store.lock().ok().and_then(|g| nemo_monitor_core::peak::find(&g, &id, now - span, now)) {
+                ui.add_space(S1);
+                ui.add(eframe::egui::Label::new(RichText::new(crate::i18n::trf("Highest at {}: {}.", &[&when(pk.at_ms), &fmt(pk.value, unit)])).strong()).wrap());
+                if pk.by_cpu.is_empty() && pk.by_mem.is_empty() {
+                    dim(ui, tr(if env.recording { "No program readings were recorded at that moment." } else { "Turn on the history switch to record which programs were busy at moments like this." }));
+                } else {
+                    if !pk.by_cpu.is_empty() {
+                        let l: Vec<String> = pk.by_cpu.iter().map(|(n, v)| format!("{n} {v:.0} %")).collect();
+                        ui.add(eframe::egui::Label::new(format!("{} {}", tr("Busiest then:"), l.join(", "))).wrap());
+                    }
+                    if !pk.by_mem.is_empty() {
+                        let l: Vec<String> = pk.by_mem.iter().map(|(n, v)| format!("{n} {}", nemo_monitor_core::metric::bytes(*v))).collect();
+                        ui.add(eframe::egui::Label::new(format!("{} {}", tr("Most memory then:"), l.join(", "))).wrap());
+                    }
+                }
+            }
             match level {
                 Level::Beginner => dim(ui, crate::i18n::trf("Usually around {}, at worst {}.", &[&fmt(avg, unit), &fmt(hi, unit)])),
                 Level::Intermediate => dim(ui, format!("lowest {} · average {} · highest {}", fmt(lo, unit), fmt(avg, unit), fmt(hi, unit))),
