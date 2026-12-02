@@ -6,6 +6,7 @@ use eframe::egui::{vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Overview,
+    Health,
     Processes,
     Performance,
     Startup,
@@ -28,6 +29,7 @@ pub enum Icon {
 fn pixel_name(icon: Icon) -> Option<&'static str> {
     Some(match icon {
         Icon::Overview => "grid",
+        Icon::Health => "check",
         Icon::Processes => "menu",
         Icon::Performance | Icon::Diagnostics => "chart",
         Icon::Network => "net",
@@ -94,6 +96,11 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             rrect(0.55, 0.12, 0.88, 0.45, 0.06);
             rrect(0.12, 0.55, 0.45, 0.88, 0.06);
             rrect(0.55, 0.55, 0.88, 0.88, 0.06);
+        }
+        // a heart-beat inside a shield-like box: the desktop's pulse
+        Icon::Health => {
+            rrect(0.1, 0.12, 0.9, 0.88, 0.14);
+            line(&[(0.22, 0.52), (0.38, 0.52), (0.46, 0.3), (0.56, 0.72), (0.64, 0.52), (0.78, 0.52)]);
         }
         Icon::Processes => {
             for y in [0.25, 0.5, 0.75] {

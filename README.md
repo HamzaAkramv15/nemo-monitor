@@ -2,6 +2,12 @@
 
 **A system monitor that explains itself, in the look of the Nemo desktop.** A fork of [TaskLens](https://github.com/ahmedido8090-art/TaskLens) (an Operating Systems course project by Ahmed and friends), reworked for Linux and for Nemo: it reads the palette, the light or dark choice and the corner style from your Nemo style files, uses Noto Sans and the Tiny5 pixel face, and takes its data from `/proc`, `/sys`, `ss`, `lsblk`, `systemctl`, `coredumpctl` and the journal instead of the macOS tools.
 
+**Health** (new page, first in the sidebar after Overview): how the Nemo desktop is doing, as the desktop says it. The monitor does not judge anything itself: it
+runs `nemo-shell health --json`, `doctor --json` and `resilience --json` (the schema is in the Nemo repository, `docs/HEALTH-JSON.md`) in a thread and shows
+the findings (what, why, what to do, copy the command, hide for a day), the checks of `nemo doctor` as lists, how the shell has been holding up (exits,
+panics, safe mode, settings snapshots with a guarded "go back") and a button that makes the problem report. An older Nemo that does not know the JSON is
+told apart from a damaged answer; "could not check" is never shown as "fine". The Overview carries the same sentence on top.
+
 What changed from upstream:
 - the palette, corners and fonts follow `~/.config/nemo/style.json` (no hard-coded colours)
 - Linux readings: memory (`/proc/meminfo`, `/proc/vmstat`), speed cap (cpufreq), battery wear, drive (`lsblk`, SMART when allowed), connections (`ss`), startup (autostart entries and systemd services), crashes (`coredumpctl`, kernel out-of-memory kills), last shutdown (journal)

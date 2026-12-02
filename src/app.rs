@@ -36,6 +36,7 @@ pub struct App {
     diag: ui::diagnostics::DiagState,
     cleanup: ui::cleanup::CleanupState,
     hist_ui: ui::history::HistoryState,
+    health: ui::health::HealthState,
     samples: Vec<Sample>,
     usage: UsageStore,
     why: Option<Why>,
@@ -46,6 +47,7 @@ pub struct App {
 fn tab_icon(t: Tab) -> Icon {
     match t {
         Tab::Overview => Icon::Overview,
+        Tab::Health => Icon::Health,
         Tab::Processes => Icon::Processes,
         Tab::Performance => Icon::Performance,
         Tab::Startup => Icon::Startup,
@@ -64,6 +66,7 @@ impl App {
         data::spawn(shared.clone(), Some(cc.egui_ctx.clone()));
         // Optional start-up overrides (handy for demos and screenshots).
         let tab = match std::env::var("NEMO_MONITOR_TAB").ok().as_deref() {
+            Some("health") => Tab::Health,
             Some("processes") => Tab::Processes,
             Some("performance") => Tab::Performance,
             Some("startup") => Tab::Startup,
@@ -97,6 +100,7 @@ impl App {
             diag: Default::default(),
             cleanup: Default::default(),
             hist_ui: Default::default(),
+            health: Default::default(),
             samples: history::load_samples(14),
             usage: UsageStore::load(),
             why: None,
@@ -311,6 +315,8 @@ impl eframe::App for App {
             crate::theme::apply(ctx);
         }
         self.pull();
+        // the desktop's health: asked for in a thread at start and every five minutes (the overview shows it too)
+        self.health.tick(ctx, false);
         ctx.request_repaint_after(Duration::from_millis(500));
         self.screenshot(ctx);
 
@@ -348,7 +354,9 @@ impl eframe::App for App {
                     });
                     return;
                 };
-                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage };
+                // a copy, so that the Health page can borrow its own state mutably while the others read the answer
+                let health_now = self.health.got.clone();
+                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref() };
                 match self.tab {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
                     Tab::Startup => ui::startup::show(ui, &c, &mut self.start),
@@ -357,6 +365,7 @@ impl eframe::App for App {
                             ui.set_width(ui.available_width() - 6.0);
                             match other {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),
+                                Tab::Health => ui::health::show(ui, &mut self.health),
                                 Tab::Performance => ui::performance::show(ui, &c, &mut self.perf),
                                 Tab::Storage => ui::storage::show(ui, &c, &mut self.storage),
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),

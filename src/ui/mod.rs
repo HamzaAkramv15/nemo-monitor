@@ -1,5 +1,6 @@
 pub mod cleanup;
 pub mod diagnostics;
+pub mod health;
 pub mod history;
 pub mod network;
 pub mod overview;
@@ -24,6 +25,8 @@ pub struct Ctx<'a> {
     pub seq: u64,
     pub samples: &'a [crate::history::Sample],
     pub usage: &'a crate::history::UsageStore,
+    /// what the desktop said about its own health (None until the first answer)
+    pub health: Option<&'a crate::nemo::Fetched>,
 }
 
 /// A tab asks to be switched by setting this.

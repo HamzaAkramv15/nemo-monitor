@@ -1,0 +1,21 @@
+{
+  "at": 1796226097,
+  "findings": [
+    {
+      "fix": "systemctl --user reset-failed; journalctl --user -u <name>",
+      "id": "units",
+      "severity": "warning",
+      "what": "Session services failed",
+      "why": "app-light-locker@autostart.service, app-nvidia-settings-user@autostart.service, app-picom@autostart.service"
+    },
+    {
+      "fix": "nemo update",
+      "id": "versions",
+      "severity": "warning",
+      "what": "Parts of Nemo are of different releases",
+      "why": "An update seems not to have finished: nemo-greet 3.2.0"
+    }
+  ],
+  "lang": "en",
+  "schema": 1
+}

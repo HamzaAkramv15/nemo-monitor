@@ -7,6 +7,7 @@ use crate::data::Snapshot;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Overview,
+    Health,
     Processes,
     Performance,
     Startup,
@@ -18,8 +19,9 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 9] = [
+    pub const ALL: [Tab; 10] = [
         Tab::Overview,
+        Tab::Health,
         Tab::Processes,
         Tab::Performance,
         Tab::Startup,
@@ -33,6 +35,7 @@ impl Tab {
     pub fn name(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
+            Tab::Health => "Health",
             Tab::Processes => "Processes",
             Tab::Performance => "Performance",
             Tab::Startup => "Startup & Services",
@@ -47,6 +50,7 @@ impl Tab {
     pub fn blurb(self) -> &'static str {
         match self {
             Tab::Overview => "How your computer is doing, right now",
+            Tab::Health => "How the desktop is doing, as the desktop says it",
             Tab::Processes => "Everything that is running, and what it is",
             Tab::Performance => "Processor, memory and power over time",
             Tab::Startup => "What starts by itself and keeps running",

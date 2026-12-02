@@ -15,7 +15,28 @@ use crate::state::{History, Tab};
 use crate::theme::*;
 use crate::widgets::*;
 
+/// the desktop's own health in one line, on top of the overview: the same sentence as the Health page, and a way in
+fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
+    // nothing to say until the first answer, and nothing when this is not a Nemo desktop (no shell to ask)
+    let Some(f) = c.health else { return };
+    if matches!(f.health, Err(crate::nemo::Problem::NoNemo)) {
+        return;
+    }
+    let (sev, line) = super::health::headline(Some(f), 0);
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            status_icon(ui, sev, 18.0);
+            ui.label(RichText::new(format!("Desktop: {line}")).size(15.0));
+            if sev != Sev::Good && small_btn(ui, "Open health").clicked() {
+                *goto = Some(Tab::Health);
+            }
+        });
+    });
+    ui.add_space(S3);
+}
+
 pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
+    health_strip(ui, c, goto);
     match c.level {
         Level::Beginner => beginner(ui, c, goto),
         Level::Intermediate => technical(ui, c, goto),

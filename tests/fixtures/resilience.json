@@ -1,0 +1,18 @@
+{
+  "at": 1796226098,
+  "broken_files": [],
+  "exits": [],
+  "last_good": true,
+  "panics": [],
+  "safe_mode": false,
+  "schema": 1,
+  "session_units": "inactive",
+  "snapshots": [
+    {
+      "at": 1796185477,
+      "n": 1,
+      "reason": "auto"
+    }
+  ],
+  "startup_ms": 87
+}

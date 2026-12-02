@@ -1,0 +1,324 @@
+{
+  "at": 1796226098,
+  "lang": "en",
+  "problems": 0,
+  "schema": 1,
+  "sections": [
+    {
+      "rows": [
+        {
+          "detail": "the compositor",
+          "fix": "",
+          "name": "niri",
+          "status": "ok"
+        },
+        {
+          "detail": "launching programs",
+          "fix": "",
+          "name": "setsid",
+          "status": "ok"
+        },
+        {
+          "detail": "screenshots, the curtain",
+          "fix": "",
+          "name": "grim",
+          "status": "ok"
+        },
+        {
+          "detail": "clipboard",
+          "fix": "",
+          "name": "wl-copy",
+          "status": "ok"
+        },
+        {
+          "detail": "clipboard",
+          "fix": "",
+          "name": "wl-paste",
+          "status": "ok"
+        },
+        {
+          "detail": "phones and network in files (gvfs)",
+          "fix": "",
+          "name": "gio",
+          "status": "ok"
+        },
+        {
+          "detail": "clipboard history",
+          "fix": "",
+          "name": "cliphist",
+          "status": "ok"
+        },
+        {
+          "detail": "sound",
+          "fix": "",
+          "name": "pactl",
+          "status": "ok"
+        },
+        {
+          "detail": "music visualizer",
+          "fix": "",
+          "name": "parec",
+          "status": "ok"
+        },
+        {
+          "detail": "music in the bar",
+          "fix": "",
+          "name": "playerctl",
+          "status": "ok"
+        },
+        {
+          "detail": "Wi-Fi",
+          "fix": "",
+          "name": "nmcli",
+          "status": "ok"
+        },
+        {
+          "detail": "brightness keys",
+          "fix": "",
+          "name": "brightnessctl",
+          "status": "ok"
+        },
+        {
+          "detail": "fonts",
+          "fix": "",
+          "name": "fc-match",
+          "status": "ok"
+        },
+        {
+          "detail": "album covers from the web",
+          "fix": "",
+          "name": "curl",
+          "status": "ok"
+        },
+        {
+          "detail": "opening the settings file",
+          "fix": "",
+          "name": "xdg-open",
+          "status": "ok"
+        },
+        {
+          "detail": "video thumbnails in files",
+          "fix": "",
+          "name": "ffmpegthumbnailer",
+          "status": "ok"
+        },
+        {
+          "detail": "archives in files",
+          "fix": "",
+          "name": "bsdtar",
+          "status": "ok"
+        },
+        {
+          "detail": "USB drives",
+          "fix": "",
+          "name": "udisksctl",
+          "status": "ok"
+        },
+        {
+          "detail": "updates",
+          "fix": "",
+          "name": "git",
+          "status": "ok"
+        },
+        {
+          "detail": "night light",
+          "fix": "",
+          "name": "wlsunset",
+          "status": "ok"
+        },
+        {
+          "detail": "text from screenshots",
+          "fix": "",
+          "name": "tesseract",
+          "status": "ok"
+        },
+        {
+          "detail": "QR codes from screenshots",
+          "fix": "",
+          "name": "zbarimg",
+          "status": "ok"
+        },
+        {
+          "detail": "building updates",
+          "fix": "",
+          "name": "cargo",
+          "status": "ok"
+        },
+        {
+          "detail": "release signature check",
+          "fix": "",
+          "name": "ssh-keygen",
+          "status": "ok"
+        }
+      ],
+      "title": "programs"
+    },
+    {
+      "rows": [
+        {
+          "detail": "nemo-shell",
+          "fix": "",
+          "name": "notifications",
+          "status": "ok"
+        },
+        {
+          "detail": "nemo-shell",
+          "fix": "",
+          "name": "tray",
+          "status": "ok"
+        },
+        {
+          "detail": "xdg-desktop-portal",
+          "fix": "",
+          "name": "portals",
+          "status": "ok"
+        },
+        {
+          "detail": "running",
+          "fix": "",
+          "name": "nemo-files portal",
+          "status": "ok"
+        },
+        {
+          "detail": "polkitd",
+          "fix": "",
+          "name": "polkit",
+          "status": "ok"
+        },
+        {
+          "detail": "NetworkManager",
+          "fix": "",
+          "name": "network",
+          "status": "ok"
+        },
+        {
+          "detail": "power-profiles-daemon",
+          "fix": "",
+          "name": "power profiles",
+          "status": "ok"
+        },
+        {
+          "detail": "bluetoothd",
+          "fix": "",
+          "name": "bluetooth",
+          "status": "ok"
+        }
+      ],
+      "title": "services"
+    },
+    {
+      "rows": [
+        {
+          "detail": "another program owns the name (/home/me/.local/bin/nemo): the shell's command is nemo",
+          "fix": "",
+          "name": "nemo",
+          "status": "note"
+        },
+        {
+          "detail": "kitty starts fish",
+          "fix": "",
+          "name": "fish",
+          "status": "ok"
+        },
+        {
+          "detail": "Africa/Cairo → Cairo (30.06, 31.25)",
+          "fix": "",
+          "name": "place",
+          "status": "ok"
+        },
+        {
+          "detail": "clock and night light follow the desktop",
+          "fix": "",
+          "name": "login screen",
+          "status": "ok"
+        }
+      ],
+      "title": "Nemo"
+    },
+    {
+      "rows": [
+        {
+          "detail": "",
+          "fix": "sudo dnf install tuned-ppd && '/home/me/.local/share/nemo/modules/nemo-greet/install-system.sh'",
+          "name": "missing packages: tuned-ppd  ·  the login screen changed",
+          "status": "note"
+        }
+      ],
+      "title": "not installed of what the install chose"
+    },
+    {
+      "rows": [
+        {
+          "detail": "/home/me/.config/nemo/shell.json",
+          "fix": "",
+          "name": "shell.json",
+          "status": "ok"
+        },
+        {
+          "detail": "validates",
+          "fix": "",
+          "name": "~/.config/niri/config.kdl",
+          "status": "ok"
+        },
+        {
+          "detail": "nemo's part is connected",
+          "fix": "",
+          "name": "nemo ↔ niri",
+          "status": "ok"
+        }
+      ],
+      "title": "config"
+    },
+    {
+      "rows": [
+        {
+          "detail": "/usr/local/bin/nemo-greet",
+          "fix": "",
+          "name": "nemo-greet",
+          "status": "ok"
+        },
+        {
+          "detail": "the login manager",
+          "fix": "",
+          "name": "greetd",
+          "status": "ok"
+        },
+        {
+          "detail": "/var/lib/nemo-greet/look",
+          "fix": "",
+          "name": "look",
+          "status": "ok"
+        },
+        {
+          "detail": "2026-12-01 09:02:20 ok 236 · nemo login log",
+          "fix": "",
+          "name": "last start",
+          "status": "ok"
+        }
+      ],
+      "title": "login screen"
+    },
+    {
+      "rows": [
+        {
+          "detail": "3.1 GB: nemo clean removes it (only the next build needs it)",
+          "fix": "",
+          "name": "build cache",
+          "status": "note"
+        }
+      ],
+      "title": "disk"
+    },
+    {
+      "rows": [
+        {
+          "detail": "the root is btrfs but there is no snapper or timeshift: nothing rolls the system back",
+          "fix": "",
+          "name": "btrfs",
+          "status": "note"
+        }
+      ],
+      "title": "system snapshots"
+    }
+  ]
+}

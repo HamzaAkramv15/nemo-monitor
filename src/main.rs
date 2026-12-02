@@ -1,5 +1,6 @@
 mod app;
 mod linux;
+mod nemo;
 mod data;
 mod cleanup;
 mod crashes;
