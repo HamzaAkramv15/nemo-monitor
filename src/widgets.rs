@@ -445,7 +445,9 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
                 .fill(if on { color.gamma_multiply(0.35) } else { c_raised().gamma_multiply(0.6) })
                 .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
                 .corner_radius(CornerRadius::same(radius().min(3)));
-            if ui.add(b).clicked() {
+            let r = ui.add(b);
+            crate::drive::reg(l, r.rect);
+            if r.clicked() {
                 out = Some(i);
             }
         }
@@ -497,35 +499,43 @@ pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(&str, String)]) {
 /// Standard button: clearly visible fill and border, comfortable hit area.
 pub fn btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let t: String = text.into();
-    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(13.5)).min_size(vec2(0.0, 32.0)))
+    let r = ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(13.5)).min_size(vec2(0.0, 32.0)));
+    crate::drive::reg(&t, r.rect);
+    r
 }
 
 /// Compact button for dense rows (still a 28 px target).
 pub fn small_btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let t: String = text.into();
-    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(12.5)).min_size(vec2(0.0, 28.0)))
+    let r = ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(12.5)).min_size(vec2(0.0, 28.0)));
+    crate::drive::reg(&t, r.rect);
+    r
 }
 
 /// The one main action on a screen.
 pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let t: String = text.into();
-    ui.add(
+    let r = ui.add(
         egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(14.0).strong().color(c_on_accent()))
             .fill(c_accent())
             .stroke(Stroke::new(1.5_f32, c_text()))
             .min_size(vec2(0.0, 36.0)),
-    )
+    );
+    crate::drive::reg(&t, r.rect);
+    r
 }
 
 /// Destructive action.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let t: String = text.into();
-    ui.add(
+    let r = ui.add(
         egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(13.5).strong().color(c_text()))
             .fill(c_bad().linear_multiply(0.55))
             .stroke(Stroke::new(1.5_f32, c_bad()))
             .min_size(vec2(0.0, 32.0)),
-    )
+    );
+    crate::drive::reg(&t, r.rect);
+    r
 }
 
 /// Two-state toggle that looks like a button.
@@ -535,7 +545,9 @@ pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
     } else {
         (c_btn(), c_btn_border(), c_dim())
     };
-    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(text)).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)))
+    let r = ui.add(egui::Button::new(RichText::new(crate::i18n::tr(text)).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)));
+    crate::drive::reg(text, r.rect);
+    r
 }
 
 // ---------------------------------------------------------------- glossary links

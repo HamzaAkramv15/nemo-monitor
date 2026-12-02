@@ -147,6 +147,13 @@ fn table_body(
                 }
                 x += w;
             }
+            if crate::drive::on() {
+                // rows can be clicked by number ("row 0") or by the text of their first cell ("row firefox")
+                crate::drive::reg(&format!("row {ri}"), rect);
+                if let Some(Cell::T(t) | Cell::C(t, _)) = row.cells.first() {
+                    crate::drive::reg(&format!("row {t}"), rect);
+                }
+            }
             if resp.clicked() && !toggled_here {
                 out.clicked = Some(row.id);
             }

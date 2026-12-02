@@ -164,6 +164,12 @@ pub fn origin_of(exe: &str, cg: &Cg) -> Origin {
     }
 }
 
+/// the application ids of terminal emulators
+fn is_terminal_id(id: &str) -> bool {
+    let l = id.to_lowercase();
+    ["kitty", "alacritty", "foot", "gnome-terminal", "konsole", "wezterm", "xterm", "ghostty", "tilix", "terminator", "ptyxis", "blackbox", "xfce4-terminal", "lxterminal", "terminology", "contour", "urxvt", "rxvt", "st-256color", "console"].iter().any(|t| l == *t || l.starts_with(&format!("{t}.")) || l.contains(&format!("org.gnome.{}", "terminal")) || l.ends_with(t) && l.len() <= t.len() + 12)
+}
+
 // ------------------------------------------------------------------ the decision
 
 fn kernel_thread(p: &ProcInfo) -> bool {
@@ -186,6 +192,11 @@ pub fn classify(p: &ProcInfo, cg: &Cg) -> Class {
     let by_name = known.kind != Kind::Unknown && known.safety != knowledge::Safety::Unknown && !known.title.is_empty() && is_named_entry(&p.name);
     // 1. the control group
     match cg {
+        // a command run in a terminal lives in the terminal's own application group, so the group alone would call it an application
+        Cg::App { id, .. } if is_terminal_id(id) && !p.name.to_lowercase().contains(&id.to_lowercase()) && !(by_name && known.kind == Kind::App) => {
+            ev.push(format!("It runs inside the terminal {id}, so it was started from a command line."));
+            return Class { kind: Kind::Terminal, confidence: Confidence::Inferred, origin, unit, evidence: ev };
+        }
         Cg::App { id, .. } => {
             ev.push(format!("The desktop started it as an application ({id})."));
             let kind = if known.kind == Kind::Helper { Kind::Helper } else if known.kind == Kind::Terminal && by_name { Kind::Terminal } else { Kind::App };
@@ -384,6 +395,17 @@ mod tests {
         assert_eq!((f.kind, f.origin, f.confidence), (Kind::App, Origin::Flatpak, Confidence::Inferred));
         let t = classify(&p(30, 1, "python3", "/usr/bin/python3"), &Cg::Login);
         assert_eq!((t.kind, t.confidence), (Kind::Terminal, Confidence::Inferred));
+    }
+
+    #[test]
+    fn a_command_run_in_a_terminal_is_a_command_not_an_application() {
+        let kitty = Cg::App { id: "kitty".into(), flatpak: false, snap: false };
+        let sleep = classify(&p(40, 30, "sleep", "/usr/bin/sleep"), &kitty);
+        assert_eq!((sleep.kind, sleep.confidence), (Kind::Terminal, Confidence::Inferred), "it lives in the terminal's group but it is not the terminal");
+        let term = classify(&p(30, 1, "kitty", "/usr/bin/kitty"), &kitty);
+        assert_eq!(term.kind, Kind::App, "the terminal itself is an application");
+        let editor = classify(&p(41, 30, "code", "/usr/share/code/code"), &kitty);
+        assert_eq!(editor.kind, Kind::App, "a program the monitor knows as an application stays one even when started from a terminal");
     }
 
     #[test]

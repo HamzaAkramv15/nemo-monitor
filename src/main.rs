@@ -1,5 +1,6 @@
 pub use nemo_monitor_core::{cleanup, crashes, data, diagnostics, history, knowledge, level, linux, nemo, report, state, why};
 mod app;
+mod drive;
 mod glossary;
 mod i18n;
 mod i18n_pt_br;

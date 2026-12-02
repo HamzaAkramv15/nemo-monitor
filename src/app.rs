@@ -46,6 +46,7 @@ pub struct App {
     health_fed: Option<std::time::Instant>,
     last: std::collections::HashMap<Section, Tab>,
     tour_frames: u64,
+    drive: Option<crate::drive::Driver>,
     tour_step: usize,
     cleanup_open: bool,
     inv_open: bool,
@@ -132,6 +133,7 @@ impl App {
             health_fed: None,
             last: Default::default(),
             tour_frames: 0,
+            drive: crate::drive::Driver::from_env(),
             tour_step: 0,
             cleanup_open: false,
             inv_open: false,
@@ -270,6 +272,7 @@ impl App {
                     if !compact {
                         ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr(sec.name()).to_lowercase(), FontId::proportional(13.0), col);
                     }
+                    crate::drive::reg(&format!("nav {}", sec.name()), rect);
                     let resp = if compact { resp.on_hover_text(crate::i18n::tr(sec.name())) } else { resp };
                     if sec == Section::Checkup && attention > 0 {
                         let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { c_bad() } else { c_warn() };
@@ -296,6 +299,7 @@ impl App {
                     if !compact {
                         ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr("settings"), FontId::proportional(13.0), if sel { c_text() } else { c_dim() });
                     }
+                    crate::drive::reg("nav Settings", rect);
                     if resp.on_hover_text(crate::i18n::tr("Settings")).clicked() {
                         open = Some(Tab::Settings);
                     }
@@ -413,6 +417,18 @@ fn style_stamp() -> Vec<Option<std::time::SystemTime>> {
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         egui::Rgba::TRANSPARENT.to_array()
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(d) = self.drive.as_mut() {
+            d.hook(ctx, raw_input);
+            if let Some(l) = d.level.take() {
+                self.level = Level::ALL[(l.clamp(1, 3) - 1) as usize];
+            }
+            if d.quit {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

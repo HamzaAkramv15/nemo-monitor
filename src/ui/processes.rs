@@ -695,7 +695,7 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
     ui.horizontal(|ui| {
         if grouped {
             dim(ui, "To close a whole app, quit it from its menu (Ctrl+Q in most apps).");
-        } else if ui.add_enabled(killable, egui::Button::new(RichText::new(crate::i18n::tr("End process...")).color(c_bad()))).clicked() {
+        } else if { let r = ui.add_enabled(killable, egui::Button::new(RichText::new(crate::i18n::tr("End process...")).color(c_bad()))); crate::drive::reg("End process...", r.rect); r.clicked() } {
             st.confirm = Some(p.lead.pid);
         }
     });
@@ -709,6 +709,7 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
             for (a, label, tip) in [(Action::Pause, "Pause", "Freeze it where it is; Resume continues it."), (Action::Resume, "Resume", "Continue a paused process."), (Action::Nice(10), "Lower priority", "Let other programs go first (niceness 10). It only slows this one when the computer is busy."), (Action::ForceEnd, "Force end", "Ends it at once without letting it save. Use only if End does not work.")] {
                 let ok = pa::check(a, pid, std::process::id(), pa::owner_of(pid), mine, protected);
                 let r = ui.add_enabled(ok.is_ok(), egui::Button::new(label)).on_hover_text(match &ok { Ok(()) => tip.to_string(), Err(e) => e.text().to_string() });
+                if ok.is_ok() { crate::drive::reg(label, r.rect); } else { crate::drive::reg(&format!("{label} (unavailable)"), r.rect); }
                 if r.clicked() {
                     act = Some((a, label));
                 }
@@ -963,7 +964,7 @@ fn confirm_dialog(ctx: &egui::Context, c: &Ctx, st: &mut ProcState) {
                 if btn(ui, "Cancel").clicked() {
                     close = true;
                 }
-                if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("End process")).strong()).fill(c_bad().linear_multiply(0.5))).clicked() {
+                if { let r = ui.add(egui::Button::new(RichText::new(crate::i18n::tr("End process")).strong()).fill(c_bad().linear_multiply(0.5))); crate::drive::reg("End process", r.rect); r.clicked() } {
                     st.msg = Some(match end_process(pid) {
                         Ok(m) => (m, Instant::now(), true),
                         Err(e) => (e, Instant::now(), false),
