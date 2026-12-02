@@ -163,21 +163,21 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
     };
     card(ui, |ui| {
         if !running && !done {
-            ui.horizontal(|ui| {
+            {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(level.pick("Find what is taking up space", "Scan your files", "Scan $HOME")).size(18.0).strong());
                     ui.add(egui::Label::new(RichText::new(level.pick(
-                        "Nemo Monitor will look through your files (this can take a minute or two). The system may ask for permission to open some folders - that is expected.",
-                        "Reads file names, sizes and dates under your home folder. Contents are only read to compare possible duplicates. The system may prompt for access to Desktop, Documents and Downloads.",
-                        "Walks $HOME excluding Library/.Trash/.git and dot-folders (toggle below). File contents are read only for duplicate candidates (head/tail, then full). TCC may prompt per protected folder.",
+                        "Nemo Monitor will look through your files (this can take a minute or two). It only reads names and sizes, and nothing is deleted unless you choose it.",
+                        "Reads file names, sizes and dates under your home folder. Contents are only read to compare possible duplicates.",
+                        "Walks $HOME excluding the trash, .git and dot-folders (toggle below). File contents are read only for duplicate candidates (head and tail first, then the whole file).",
                     )).color(c_dim())).wrap());
                 });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if primary(ui, level.pick("Scan my files", "Start scan", "Start scan")).clicked() {
-                        start_scan(st);
-                    }
-                });
-            });
+                // the button goes under the text, never over it
+                ui.add_space(S2);
+                if primary(ui, level.pick("Scan my files", "Start scan", "Start scan")).clicked() {
+                    start_scan(st);
+                }
+            }
         } else if running {
             let s = st.scan.lock().unwrap();
             ui.horizontal(|ui| {
@@ -290,7 +290,7 @@ fn overview(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, act
     let safe_total: u64 = safe.iter().map(|c| c.size).sum();
     let dup_total: u64 = s.dups.iter().map(|g| g.wasted()).sum();
     let big: Vec<&FileEntry> = s.files.iter().filter(|f| f.kind != FileKind::Package).take(5).collect();
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Cleanup, level.pick("Safe to clear", "Caches and temporary files", "Known caches (safe)"));
             ui.label(RichText::new(level::bytes(safe_total)).size(30.0).strong().color(c_good()));

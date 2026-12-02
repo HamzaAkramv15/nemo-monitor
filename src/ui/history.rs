@@ -217,7 +217,7 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
         });
         return;
     }
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Cpu, "CPU");
             line_chart_t(ui, &[Series { data: &cpu, color: c_accent(), name: "CPU %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
@@ -234,7 +234,7 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
         });
     });
     ui.add_space(S2);
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         let dmax = dw.iter().chain(dr.iter()).cloned().fold(1e6, f32::max) * 1.1;
         let nmax = rx.iter().chain(tx.iter()).cloned().fold(5e4, f32::max) * 1.1;
         card(&mut cols[0], |ui| {
@@ -302,7 +302,7 @@ fn busiest(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level) {
     net.sort_by_key(|(_, (r, t))| std::cmp::Reverse(r + t));
     let max_net = net.first().map(|(_, (r, t))| r + t).unwrap_or(1).max(1);
 
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Cpu, level.pick("Busiest apps in this period", "Top CPU and memory apps", "Top apps (minutes as #1)"));
             small_caps(ui, level.pick("Used the processor most", "CPU", "CPU"));

@@ -626,7 +626,7 @@ fn inspector(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], grouped
 
 fn inspector_summary(ui: &mut Ui, c: &Ctx, p: &Picked, info: &knowledge::Info, grouped: bool) {
     let ncores = c.snap.cores.len().max(1) as f32;
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         cols[0].add(egui::Label::new(RichText::new(&info.advanced).color(c_text())).wrap());
         cols[0].add_space(S2);
         cols[0].add(egui::Label::new(RichText::new(safety_advice(Level::Advanced, info.safety)).color(c_dim())).wrap());
@@ -649,7 +649,7 @@ fn inspector_summary(ui: &mut Ui, c: &Ctx, p: &Picked, info: &knowledge::Info, g
 
 fn inspector_resources(ui: &mut Ui, st: &ProcState) {
     use crate::state::History;
-    ui.columns(3, |cols| {
+    columns(ui, 3, |cols| {
         cols[0].label(RichText::new("CPU (% of one core)").strong());
         let mx = History::max_of(&st.h_cpu, 100.0) * 1.1;
         line_chart(&mut cols[0], &[Series { data: &st.h_cpu, color: c_accent(), name: "CPU %" }], mx, 120.0, 60, &|v| format!("{:.0}%", v));
@@ -682,7 +682,7 @@ fn inspector_lineage(ui: &mut Ui, c: &Ctx, st: &mut ProcState, p: &Picked) {
         }
     }
     chain.reverse();
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         let ui0 = &mut cols[0];
         small_caps(ui0, "Ancestors (oldest first)");
         for (i, a) in chain.iter().enumerate() {

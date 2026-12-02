@@ -225,7 +225,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     // as many tiles per row as fit (about 200 points each): a narrow window gets two or one
     let per = ((ui.available_width() / 200.0).floor() as usize).clamp(1, 3);
     for row in Cat::ALL.chunks(per) {
-        ui.columns(row.len(), |cols| {
+        columns(ui, row.len(), |cols| {
             for (i, cat) in row.iter().enumerate() {
                 tile(&mut cols[i], c, st, *cat);
             }
@@ -356,25 +356,22 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         .collect();
     let sel_idx = list.iter().position(|x| Some(x.id) == st.sel).map(|i| i as u64);
 
-    let avail = ui.available_size();
-    let dw = 400.0_f32.min(avail.x * 0.4);
-    let tw = avail.x - dw - 12.0;
-    let h = avail.y.max(380.0);
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(tw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_width(tw);
-            let out = table::table(ui, &cols, &rows, sel_idx, st.sort, h - 36.0);
-            if let Some(col) = out.sort_col {
-                if st.sort.0 == col { st.sort.1 = !st.sort.1 } else { st.sort = (col, col == 0) }
-            }
-            if let Some(i) = out.clicked {
-                st.sel = list.get(i as usize).map(|x| x.id);
-            }
-        });
-        ui.allocate_ui_with_layout(vec2(dw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_width(dw);
-            egui::ScrollArea::vertical().id_salt("diag_tech_detail").auto_shrink([false, false]).show(ui, |ui| {
-                let Some(ch) = list.iter().find(|x| Some(x.id) == st.sel) else {
+    let (sort_now, sel_now) = (st.sort, sel_idx);
+    let mut out_sort: Option<usize> = None;
+    let mut out_click: Option<u64> = None;
+    let selected_id = st.sel;
+    split(
+        ui,
+        420.0,
+        320.0,
+        |ui, _w, h| {
+            let out = table::table(ui, &cols, &rows, sel_now, sort_now, (h - 36.0).max(240.0));
+            out_sort = out.sort_col;
+            out_click = out.clicked;
+        },
+        |ui, _w| {
+            {
+                let Some(ch) = list.iter().find(|x| Some(x.id) == selected_id) else {
                     card(ui, |ui| dim(ui, "No checks match this filter."));
                     return;
                 };
@@ -427,9 +424,15 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         }
                     }
                 });
-            });
-        });
-    });
+            }
+        },
+    );
+    if let Some(col) = out_sort {
+        if st.sort.0 == col { st.sort.1 = !st.sort.1 } else { st.sort = (col, col == 0) }
+    }
+    if let Some(i) = out_click {
+        st.sel = list.get(i as usize).map(|x| x.id);
+    }
 }
 
 // =============================================================== ADVANCED
@@ -493,10 +496,13 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     }
 
     let avail = ui.available_width();
-    let lw = 250.0;
-    let rw = 300.0_f32.min(avail * 0.28);
-    let cw = (avail - lw - rw - 2.0 * S3).max(360.0);
-    ui.horizontal_top(|ui| {
+    // three panes side by side when there is room, one under the other when there is not
+    let narrow = avail < 940.0;
+    let lw = if narrow { avail } else { 250.0 };
+    let rw = if narrow { avail } else { 300.0_f32.min(avail * 0.28) };
+    let cw = if narrow { avail } else { (avail - lw - rw - 2.0 * S3).max(360.0) };
+    let lay = if narrow { egui::Layout::top_down(egui::Align::LEFT) } else { egui::Layout::left_to_right(egui::Align::Min) };
+    ui.with_layout(lay, |ui| {
         // ---------------- left: check browser
         ui.allocate_ui_with_layout(vec2(lw, 100.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
             ui.set_width(lw);

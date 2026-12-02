@@ -166,12 +166,12 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             });
         });
     };
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your computer's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, "slow", goto);
         tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} is in use. Memory the system keeps to work faster does not count as used.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), Tab::Memory, "memory", goto);
     });
     ui.add_space(S2);
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         let free = disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default();
         tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} still free on your drive.", free), Tab::Storage, "disk", goto);
         let up = s.net_rx_bps + s.net_tx_bps;
@@ -179,7 +179,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     });
     ui.add_space(S3);
 
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Processes, "Who is working hardest?");
             let n = s.cores.len().max(1) as f64;
@@ -264,17 +264,17 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let du = disk.map(|d| 100.0 - d.avail as f32 * 100.0 / d.total.max(1) as f32).unwrap_or(0.0);
     let mx = History::max_of(&c.hist.net_rx, 100_000.0);
     if ui.available_width() < 640.0 {
-        ui.columns(2, |cols| {
+        columns(ui, 2, |cols| {
         metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
         metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
         });
         ui.add_space(S2);
-        ui.columns(2, |cols| {
+        columns(ui, 2, |cols| {
         metric_tile(&mut cols[0], Icon::Storage, "disk", "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
         metric_tile(&mut cols[1], Icon::Network, "network", "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
         });
     } else {
-        ui.columns(4, |cols| {
+        columns(ui, 4, |cols| {
             metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
             metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
             metric_tile(&mut cols[2], Icon::Storage, "disk", "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
@@ -283,7 +283,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     }
     ui.add_space(S3);
 
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Processes, "Top processes");
             small_caps(ui, "By CPU");
@@ -391,12 +391,12 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let dmax = History::max_of(&c.hist.disk_r, 1e6).max(History::max_of(&c.hist.disk_w, 1e6)) * 1.1;
     let nmax = History::max_of(&c.hist.net_rx, 5e4).max(History::max_of(&c.hist.net_tx, 5e4)) * 1.1;
     let win = 120;
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         chart_card(&mut cols[0], Icon::Cpu, "CPU utilisation", &[Series { data: &c.hist.cpu, color: c_accent(), name: "CPU %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.cpu);
         chart_card(&mut cols[1], Icon::Memory, "Memory in use", &[Series { data: &c.hist.mem, color: c_violet(), name: "RAM %" }], 100.0, win, &|v| format!("{:.0}%", v), &c.hist.mem);
     });
     ui.add_space(S2);
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         chart_card(&mut cols[0], Icon::Storage, "Disk I/O (sum of process counters)", &[Series { data: &c.hist.disk_r, color: c_info(), name: "read" }, Series { data: &c.hist.disk_w, color: c_good(), name: "write" }], dmax, win, &|v| level::rate(v as u64), &c.hist.disk_w);
         chart_card(&mut cols[1], Icon::Network, "Network throughput", &[Series { data: &c.hist.net_rx, color: c_info(), name: "rx" }, Series { data: &c.hist.net_tx, color: c_good(), name: "tx" }], nmax, win, &|v| level::bits_rate(v as u64), &c.hist.net_rx);
     });
@@ -423,7 +423,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             });
         });
     };
-    ui.columns(3, |cols| {
+    columns(ui, 3, |cols| {
         let by_cpu = c.snap.procs.iter().fold(Vec::<&ProcInfo>::new(), |mut v, p| { v.push(p); v });
         let mut a = by_cpu.clone();
         a.sort_by(|x, y| y.cpu.total_cmp(&x.cpu));
@@ -440,7 +440,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     // ---- system facts
     card(ui, |ui| {
         section(ui, Icon::System, "System facts");
-        ui.columns(2, |cols| {
+        columns(ui, 2, |cols| {
             kv_grid(&mut cols[0], "facts_l", &[
                 ("Model", format!("{} ({})", hw.model_name, hw.model_id)),
                 ("Chip", if hw.chip.is_empty() { s.cpu_brand.clone() } else { hw.chip.clone() }),

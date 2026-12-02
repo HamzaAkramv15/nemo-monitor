@@ -210,7 +210,7 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     ui.add_space(S3);
     card(ui, |ui| {
         section(ui, Icon::Performance, "Throughput statistics");
-        ui.columns(2, |cols| {
+        columns(ui, 2, |cols| {
             cols[0].label(RichText::new("Receive").strong());
             stats_row(&mut cols[0], &c.hist.net_rx, st.window, &|v| level::bits_rate(v as u64));
             cols[1].label(RichText::new("Transmit").strong());

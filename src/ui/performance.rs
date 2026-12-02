@@ -354,7 +354,7 @@ fn cpu_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
 
 fn memory_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     let s = c.snap;
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Memory, "Page counters (vm_stat)");
             match &c.slow.vm {

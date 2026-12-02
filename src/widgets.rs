@@ -578,3 +578,62 @@ pub fn split(ui: &mut Ui, min_list: f32, min_detail: f32, list: impl FnOnce(&mut
         detail(ui, w);
     }
 }
+
+/// What `columns` hands to its closure: side-by-side columns when the page is wide, and a stack when it is not. Either way the closure writes `cols[0]`, `cols[1]`
+/// in order; in a stack, the next one is created below the one before it the moment it is first used.
+pub enum Cols<'a> {
+    Wide(&'a mut [Ui]),
+    Stack { uis: Vec<Ui>, left: f32, width: f32, parent_clip: Rect, n: usize },
+}
+
+impl std::ops::Index<usize> for Cols<'_> {
+    type Output = Ui;
+    fn index(&self, i: usize) -> &Ui {
+        match self {
+            Cols::Wide(v) => &v[i],
+            Cols::Stack { uis, .. } => &uis[i],
+        }
+    }
+}
+
+impl std::ops::IndexMut<usize> for Cols<'_> {
+    fn index_mut(&mut self, i: usize) -> &mut Ui {
+        match self {
+            Cols::Wide(v) => &mut v[i],
+            Cols::Stack { uis, left, width, parent_clip, n } => {
+                assert!(i < *n, "column {i} of {n}");
+                while uis.len() <= i {
+                    // below the previous one (they are used in order), a gap between
+                    let top = uis.last().map(|u| u.min_rect().bottom() + S2).unwrap_or(parent_clip.top());
+                    let r = Rect::from_min_size(pos2(*left, top), vec2(*width, 100_000.0));
+                    let parent = uis.first_mut().expect("the first column is made before the others");
+                    let child = parent.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::LEFT)));
+                    uis.push(child);
+                }
+                &mut uis[i]
+            }
+        }
+    }
+}
+
+/// `ui.columns(n, …)` that does not squeeze: with less than `min_each` points per column the columns are stacked instead
+pub fn columns_min<R>(ui: &mut Ui, n: usize, min_each: f32, f: impl FnOnce(&mut Cols) -> R) -> R {
+    if ui.available_width() >= n as f32 * min_each {
+        return ui.columns(n, |cols| f(&mut Cols::Wide(cols)));
+    }
+    let width = ui.available_width();
+    let r0 = Rect::from_min_size(ui.cursor().min, vec2(width, 100_000.0));
+    let first = ui.new_child(egui::UiBuilder::new().max_rect(r0).layout(egui::Layout::top_down(egui::Align::LEFT)));
+    let mut cols = Cols::Stack { uis: vec![first], left: r0.left(), width, parent_clip: r0, n };
+    let out = f(&mut cols);
+    let bottom = match &cols {
+        Cols::Stack { uis, .. } => uis.iter().map(|u| u.min_rect().bottom()).fold(r0.top(), f32::max),
+        Cols::Wide(_) => r0.top(),
+    };
+    ui.allocate_rect(Rect::from_min_max(r0.min, pos2(r0.right(), bottom)), Sense::hover());
+    out
+}
+
+pub fn columns<R>(ui: &mut Ui, n: usize, f: impl FnOnce(&mut Cols) -> R) -> R {
+    columns_min(ui, n, if n >= 3 { 240.0 } else { 320.0 }, f)
+}

@@ -178,7 +178,7 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
     ui.add_space(S3);
     card(ui, |ui| {
         section(ui, Icon::Performance, "Throughput statistics");
-        ui.columns(2, |cols| {
+        columns(ui, 2, |cols| {
             cols[0].label(RichText::new("Read").strong());
             stats_row(&mut cols[0], &c.hist.disk_r, st.window, &|v| level::rate(v as u64));
             cols[1].label(RichText::new("Write").strong());
@@ -187,7 +187,7 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         dim(ui, "Counters are summed from per-process proc_pid_rusage deltas each second; they include page-cache traffic and exclude kernel-internal I/O (APFS metadata, swap).");
     });
     ui.add_space(S3);
-    ui.columns(2, |cols| {
+    columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
             section(ui, Icon::Processes, "Busiest right now");
             let mut v: Vec<_> = s.procs.iter().filter(|p| p.read_bps + p.write_bps > 0).collect();
