@@ -108,3 +108,27 @@ pub fn verdict_sub(v: &crate::diagnostics::Verdict) -> String {
         }
     }
 }
+
+/// the shared memory verdict for the live numbers: what every page shows about "is memory a problem" comes from here
+pub fn memory_verdict(c: &Ctx) -> nemo_monitor_core::memstate::MemVerdict {
+    use nemo_monitor_core::diagnostics::MemPressure;
+    let s = c.snap;
+    nemo_monitor_core::memstate::assess(&nemo_monitor_core::memstate::MemInput {
+        total: s.mem_total,
+        available: s.mem_avail,
+        swap_total: s.swap_total,
+        swap_used: s.swap_used,
+        pressure: MemPressure { swap_out_bps: s.swap_out_bps.map(|_| History::avg(&c.hist.swap_out, 30)), psi_some: s.psi_mem.map(|p| p.0), psi_full: s.psi_mem.map(|p| p.1) },
+    })
+}
+
+/// the colour a memory figure gets: from the verdict, never from how full the memory looks
+pub fn memory_color(c: &Ctx) -> eframe::egui::Color32 {
+    use nemo_monitor_core::diagnostics::Sev;
+    match memory_verdict(c).sev {
+        Sev::Good => crate::theme::c_good(),
+        Sev::Note => crate::theme::c_info(),
+        Sev::Warn => crate::theme::c_warn(),
+        Sev::Bad => crate::theme::c_bad(),
+    }
+}

@@ -175,7 +175,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     };
     columns(ui, 2, |cols| {
         tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), crate::i18n::trf("Your computer's brain is {}.", &[crate::i18n::tr(words(cpu / 100.0, "mostly resting", "working steadily", "working very hard"))]), Tab::Performance, "slow", goto);
-        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), crate::i18n::trf("{} of {} is in use. Memory the system keeps to work faster does not count as used.", &[&words_bytes(s.mem_used), &words_bytes(s.mem_total)]), Tab::Memory, "memory", goto);
+        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, super::memory_color(c), if super::memory_verdict(c).sev >= nemo_monitor_core::diagnostics::Sev::Warn { "Short" } else if mp >= 70.0 { "Filling" } else { "Roomy" }, crate::i18n::trf("{} of {} is in use. Memory the system keeps to work faster does not count as used.", &[&words_bytes(s.mem_used), &words_bytes(s.mem_total)]), Tab::Memory, "memory", goto);
     });
     ui.add_space(S2);
     columns(ui, 2, |cols| {
@@ -273,7 +273,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     if ui.available_width() < 640.0 {
         columns(ui, 2, |cols| {
         metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
-        metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
+        metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), super::memory_color(c), &c.hist.mem, 100.0, Tab::Performance, goto);
         });
         ui.add_space(S2);
         columns(ui, 2, |cols| {
@@ -283,7 +283,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     } else {
         columns(ui, 4, |cols| {
             metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
-            metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
+            metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), super::memory_color(c), &c.hist.mem, 100.0, Tab::Performance, goto);
             metric_tile(&mut cols[2], Icon::Storage, "disk", "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
             metric_tile(&mut cols[3], Icon::Network, "network", "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
         });

@@ -454,6 +454,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Settings snapshots", "Снимки настроек"),
     ("Several programs accept incoming connections", "Несколько программ принимают входящие соединения"),
     ("Several programs are listening for connections from other devices. That is normal for developer tools and sharing features, but worth knowing about.", "Несколько программ ждут подключений от других устройств. Это нормально для инструментов разработчика и функций общего доступа, но об этом стоит знать."),
+    ("Short", "Не хватает"),
     ("Show me in History", "Показать в «Истории»"),
     ("Show me in Memory", "Показать в «Памяти»"),
     ("Show me in Network", "Показать в «Сети»"),
