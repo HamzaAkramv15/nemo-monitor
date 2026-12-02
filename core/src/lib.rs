@@ -15,6 +15,7 @@ pub mod icon;
 pub mod investigate;
 pub mod knowledge;
 pub mod level;
+pub mod memstate;
 pub mod metric;
 pub mod linux;
 pub mod nemo;

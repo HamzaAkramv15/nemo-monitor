@@ -63,7 +63,15 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
     if let Some(l) = heat {
         cands.push((Cause::Heat, 90.0 + (100 - l) as f32 / 4.0));
     }
-    let mem_score = if mem_pct > 90.0 || swap_gb > 4.0 { 85.0 } else if mem_pct > 80.0 && swap_gb > 1.0 { 62.0 } else { 0.0 };
+    // the same interpretation as the Check-up: programs waiting, swap traffic or almost nothing left; swap that is only occupied counts for nothing
+    let mem_v = crate::memstate::assess(&crate::memstate::MemInput {
+        total: s.mem_total,
+        available: s.mem_avail,
+        swap_total: s.swap_total,
+        swap_used: s.swap_used,
+        pressure: crate::diagnostics::MemPressure { swap_out_bps: s.swap_out_bps.map(|_| History::avg(&h.swap_out, 30)), psi_some: s.psi_mem.map(|p| p.0), psi_full: s.psi_mem.map(|p| p.1) },
+    });
+    let mem_score = match mem_v.sev { crate::diagnostics::Sev::Bad => 88.0, crate::diagnostics::Sev::Warn => 70.0, _ => 0.0 };
     if mem_score > 0.0 {
         cands.push((Cause::Memory, mem_score));
     }
@@ -104,12 +112,13 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
         }
         Cause::Memory => {
             let (n, v) = first(&mem_top);
-            why.headline = format!("Memory is almost full, and {} is holding the most ({}).", n, v);
-            why.b = "Your computer has run short of working memory, so it is using the drive as overflow, which is much slower. That is the most likely reason it feels slow.".into();
-            why.i = format!("{:.0}% of RAM is in use with {:.1} GB swapped to disk. {} holds {}.", mem_pct, swap_gb, n, v);
+            why.headline = format!("Memory is short, and {} is holding the most ({}).", n, v);
+            why.b = format!("Your computer has run short of working memory: {}. That is the most likely reason it feels slow.", mem_v.reason);
+            why.i = format!("{:.0}% of RAM is in use and {:.0}% is available; {}. {} holds {}.", mem_pct, mem_v.available_pct, mem_v.reason, n, v);
             why.a = format!("used {} / {} ({:.1}%), compressor {}, swap {} / {}. The biggest resident group is {} at {}; page-in/out latency on the SSD is what you feel.", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total), n, v);
             why.evidence.push(format!("RAM in use: {:.0}% ({} of {})", mem_pct, bytes(s.mem_used), bytes(s.mem_total)));
-            why.evidence.push(format!("Swap in use: {}", bytes(s.swap_used)));
+            why.evidence.push(format!("Available without swapping: {:.0}%", mem_v.available_pct));
+            if let Some(p) = s.psi_mem { why.evidence.push(format!("Programs waited for memory {:.0}% of the last 10 s", p.0)); }
             why.evidence.push(format!("Compressed memory: {}", bytes(compressed)));
             why.steps = vec![format!("Quit {} (or close some of its windows or tabs).", n), "Quit other apps you are not using.".into(), "Restart the computer if it has been on for a long time.".into()];
             why.culprit = group_lead(s, &n).map(|p| (p.app.clone(), p.pid));
@@ -180,7 +189,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
     why.ruled_out = vec![
         (format!("Heat: {}", heat.map(|l| format!("slowing down to {}% speed", l)).unwrap_or("not too hot".into())), heat.is_none()),
         (format!("Processor: {:.0}% busy", cpu), cpu <= 55.0),
-        (format!("Memory: {:.0}% used, {} swapped", mem_pct, bytes(s.swap_used)), mem_score == 0.0),
+        (format!("Memory: {:.0}% used, {:.0}% available, {}", mem_pct, mem_v.available_pct, mem_v.reason), mem_score == 0.0),
         (format!("Drive space: {} free", bytes(free_b)), free_pct >= 8.0),
         (format!("Disk activity: {}", rate(io as u64)), io <= 150e6),
         (format!("Waiting queue: {:.2} per core", load_ratio), !(load_ratio > 1.5 && cpu < 55.0)),
@@ -198,7 +207,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { cpu_total: 10.0, cores: vec![10.0; 8], mem_total: 16 << 30, mem_used: 6 << 30, procs: vec![proc("Quiet", 1.0, 1 << 28)], ..Default::default() }
+        Snapshot { cpu_total: 10.0, cores: vec![10.0; 8], mem_total: 16 << 30, mem_used: 6 << 30, mem_avail: 10 << 30, procs: vec![proc("Quiet", 1.0, 1 << 28)], ..Default::default() }
     }
 
     #[test]
@@ -218,6 +227,20 @@ mod tests {
         let w = analyse(&s, &Slow::default(), &h);
         assert_eq!(w.cause, Cause::Processor);
         assert!(w.headline.contains("Renderer"));
+    }
+
+    #[test]
+    fn swap_that_is_only_occupied_is_not_a_reason_it_is_slow_but_waiting_for_memory_is() {
+        let mut s = snap();
+        s.swap_total = 8 << 30;
+        s.swap_used = 6 << 30; // parked, nothing moving
+        s.psi_mem = Some((0.0, 0.0));
+        s.swap_out_bps = Some(0);
+        assert_eq!(analyse(&s, &Slow::default(), &History::default()).cause, Cause::Nothing);
+        s.psi_mem = Some((30.0, 5.0));
+        let w = analyse(&s, &Slow::default(), &History::default());
+        assert_eq!(w.cause, Cause::Memory);
+        assert!(w.evidence.iter().any(|e| e.contains("waited for memory")), "{:?}", w.evidence);
     }
 
     #[test]

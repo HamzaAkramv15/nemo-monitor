@@ -65,7 +65,7 @@ fn episodes(v: &[&Sample]) -> Vec<Episode> {
         }
     };
     for s in v {
-        let slow = s.cpu >= 85.0 || s.mem >= 92.0 || s.limit < 100 || s.swap_mb > 3000.0;
+        let slow = s.cpu >= 85.0 || s.short_of_memory() || s.limit < 100;
         if !slow {
             if let Some(c) = &cur {
                 if s.ts.saturating_sub(c.1) > 180 {
@@ -82,7 +82,7 @@ fn episodes(v: &[&Sample]) -> Vec<Episode> {
                 *c.4.entry(s.top_cpu.clone()).or_default() += 1;
                 *c.5.entry(s.top_mem.clone()).or_default() += 1;
                 c.6 |= s.limit < 100;
-                c.7 |= s.mem >= 92.0 || s.swap_mb > 3000.0;
+                c.7 |= s.short_of_memory();
             }
             _ => {
                 flush(&mut cur, &mut out);
@@ -90,7 +90,7 @@ fn episodes(v: &[&Sample]) -> Vec<Episode> {
                 let mut ma = HashMap::new();
                 *ca.entry(s.top_cpu.clone()).or_default() += 1;
                 *ma.entry(s.top_mem.clone()).or_default() += 1;
-                cur = Some((s.ts, s.ts, s.cpu, s.mem, ca, ma, s.limit < 100, s.mem >= 92.0 || s.swap_mb > 3000.0));
+                cur = Some((s.ts, s.ts, s.cpu, s.mem, ca, ma, s.limit < 100, s.short_of_memory()));
             }
         }
     }
@@ -250,7 +250,7 @@ fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
 
 fn slow_moments(ui: &mut Ui, level: Level, st: &HistoryState) {
     card(ui, |ui| {
-        section(ui, Icon::Warn, level.pick("When did my computer feel slow?", "Slow moments", "Slow episodes (CPU >= 85%, RAM >= 92%, swap > 3 GB or thermal limit)"));
+        section(ui, Icon::Warn, level.pick("When did my computer feel slow?", "Slow moments", "Slow episodes (CPU >= 85%, programs waiting for memory or almost none left, or a heat slowdown)"));
         if st.episodes.is_empty() {
             ui.horizontal(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Good, 18.0);

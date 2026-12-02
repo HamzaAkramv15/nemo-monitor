@@ -240,40 +240,43 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     let compressed = slow.vm.as_ref().map(|v| v.compressed * v.page_size).unwrap_or(0);
     let offenders = top_by(s, |p| p.mem as f64, &|x| bytes(x as u64), 4);
     let top_mem = offenders.first().map(|(a, v)| format!("{} ({})", a, v)).unwrap_or_default();
-    let sev = if mem_pct >= th.mem_bad { Sev::Bad } else if mem_pct >= th.mem_warn { Sev::Warn } else { Sev::Good };
-    let mut c = Check::new("memory", Cat::Memory, sev, match sev {
-        Sev::Bad => "Memory is nearly full",
-        Sev::Warn => "Memory use is high",
-        _ => "Memory is comfortable",
-    });
-    c.short = match sev { Sev::Good => "Plenty of room.".into(), Sev::Warn => "Getting full, usually fine.".into(), _ => "Almost full - may feel slow.".into() };
-    c.b = match sev {
-        Sev::Good => "There is plenty of free working space.".into(),
-        Sev::Warn => "Your computer is using a lot of its memory. The system fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
-        _ => format!("Your computer's working memory is almost full, so it has started using the drive as extra space, which is much slower. The biggest user is {}.", top_mem),
-    };
-    c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on this system because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
-    c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it already leaves out the file cache. Genuine pressure shows as programs waiting for memory (the kernel's pressure numbers) and sustained swap traffic (`vmstat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the computer may need more memory for your workload.".into()] };
-    c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
-    c = c.ev("RAM in use", format!("{} ({:.1}%)", bytes(s.mem_used), mem_pct), &format!("< {:.0}%", th.mem_warn), "sysinfo (total - available)")
-        .ev("Compressed swap (zram)", bytes(compressed), "-", "/sys/block/zram0/mm_stat")
-        .ev("Installed RAM", bytes(s.mem_total), "-", "/proc/meminfo");
-    c.offenders = offenders;
-    c.measured = format!("{:.0}% used", mem_pct);
-    c.normal = format!("below {:.0}%", th.mem_warn);
-    c.bar = Some((mem_pct / 100.0, th.mem_warn / 100.0, th.mem_bad / 100.0));
-    c.metric = Some(Metric::Mem);
-    out.push(c);
-
-    // Swap that is merely occupied is normal on Linux: the kernel parks cold pages there on purpose. What says the computer is short of memory is swap in
-    // ACTIVE use (pages going in and out, sustained) and programs waiting for memory (the kernel's own pressure numbers).
+    // the one shared interpretation of memory (crate::memstate): room left and programs waiting; the check below is the room, the swap check after it the waiting
     let press = MemPressure {
         swap_out_bps: if h.swap_out.is_empty() || s.swap_out_bps.is_none() { None } else { Some(History::avg(&h.swap_out, 30)) },
         psi_some: s.psi_mem.map(|p| p.0),
         psi_full: s.psi_mem.map(|p| p.1),
     };
-    let sev = memory_pressure_sev(&press);
+    let mv = crate::memstate::assess(&crate::memstate::MemInput { total: s.mem_total, available: s.mem_avail, swap_total: s.swap_total, swap_used: s.swap_used, pressure: press });
+    let sev = mv.capacity;
+    let mut c = Check::new("memory", Cat::Memory, sev, match sev {
+        Sev::Bad => "Almost no memory is left",
+        Sev::Warn => "Very little memory is left",
+        Sev::Note => "Memory is getting full",
+        Sev::Good => "Memory is comfortable",
+    });
+    c.short = match sev { Sev::Good => "Plenty of room.".into(), Sev::Note => "Getting full, usually fine.".into(), _ => "Almost nothing left - may feel slow.".into() };
+    c.b = match sev {
+        Sev::Good => "There is plenty of free working space.".into(),
+        Sev::Note => "Your computer is using most of its memory. The system fills spare memory on purpose to speed things up, so this only matters if things feel slow.".into(),
+        _ => format!("Very little memory is left to start new things with. The biggest user is {}.", top_mem),
+    };
+    c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on this system because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
+    c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it already leaves out the file cache. Genuine pressure shows as programs waiting for memory (the kernel's pressure numbers) and sustained swap traffic (`vmstat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the computer may need more memory for your workload.".into()] };
+    c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
+    c = c.ev("RAM in use", format!("{} ({:.1}%)", bytes(s.mem_used), mem_pct), &format!("{:.0} % available", mv.available_pct).replace(&format!("{:.0} % available", mv.available_pct), "over 15 % available"), "sysinfo (total - available)")
+        .ev("Compressed swap (zram)", bytes(compressed), "-", "/sys/block/zram0/mm_stat")
+        .ev("Installed RAM", bytes(s.mem_total), "-", "/proc/meminfo");
+    c.offenders = offenders;
+    c.measured = format!("{:.0}% used", mem_pct);
+    c.normal = "over 15 % available".into();
+    c.bar = Some((mem_pct / 100.0, 0.85, 0.96));
+    c.metric = Some(Metric::Mem);
+    out.push(c);
+
+    // Swap that is merely occupied is normal on Linux: the kernel parks cold pages there on purpose. What says the computer is short of memory is swap in
+    // ACTIVE use (pages going in and out, sustained) and programs waiting for memory (the kernel's own pressure numbers).
+    let sev = mv.pressure;
     let mut c = Check::new("swap", Cat::Memory, sev, match sev {
         Sev::Good => "Memory is not under pressure",
         Sev::Note => "Memory is under a little pressure",

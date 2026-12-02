@@ -85,6 +85,9 @@ pub struct Sample {
     pub top_cpu_pct: f32,
     pub top_mem: String,
     pub top_mem_mb: f32,
+    /// memory pressure ("some", 10 s average) and swap-out bytes per second at that minute; negative: not recorded (older samples, or a kernel without them)
+    pub psi: f32,
+    pub swap_out: f32,
 }
 
 fn clean(s: &str) -> String {
@@ -117,13 +120,15 @@ impl Sample {
             top_cpu_pct: tc.map(|(_, v)| *v).unwrap_or(0.0),
             top_mem: tm.map(|(n, _)| clean(n)).unwrap_or_default(),
             top_mem_mb: tm.map(|(_, v)| *v as f32 / 1_048_576.0).unwrap_or(0.0),
+            psi: s.psi_mem.map(|p| p.0).unwrap_or(-1.0),
+            swap_out: s.swap_out_bps.map(|b| b as f32).unwrap_or(-1.0),
         }
     }
 
     fn to_csv(&self) -> String {
         format!(
-            "{},{:.1},{:.1},{:.0},{:.0},{:.0},{:.0},{:.0},{:.2},{},{},{},{:.1},{},{:.0}\n",
-            self.ts, self.cpu, self.mem, self.swap_mb, self.disk_w, self.disk_r, self.net_rx, self.net_tx, self.load1, self.battery, self.limit, self.top_cpu, self.top_cpu_pct, self.top_mem, self.top_mem_mb
+            "{},{:.1},{:.1},{:.0},{:.0},{:.0},{:.0},{:.0},{:.2},{},{},{},{:.1},{},{:.0},{:.1},{:.0}\n",
+            self.ts, self.cpu, self.mem, self.swap_mb, self.disk_w, self.disk_r, self.net_rx, self.net_tx, self.load1, self.battery, self.limit, self.top_cpu, self.top_cpu_pct, self.top_mem, self.top_mem_mb, self.psi, self.swap_out
         )
     }
 
@@ -148,7 +153,17 @@ impl Sample {
             top_cpu_pct: f[12].parse().ok()?,
             top_mem: f[13].to_string(),
             top_mem_mb: f[14].parse().ok()?,
+            // two columns were added later: an older row has fewer, and its pressure is simply unknown
+            psi: f.get(15).and_then(|x| x.parse().ok()).unwrap_or(-1.0),
+            swap_out: f.get(16).and_then(|x| x.parse().ok()).unwrap_or(-1.0),
         })
+    }
+}
+
+impl Sample {
+    /// was memory short at this minute: the shared definition (`memstate`), with the pressure of that minute when it was recorded
+    pub fn short_of_memory(&self) -> bool {
+        crate::memstate::sample_is_short_of_memory(self.mem, (self.psi >= 0.0).then_some(self.psi), (self.swap_out >= 0.0).then_some(self.swap_out))
     }
 }
 
@@ -378,5 +393,24 @@ mod unit_tests {
     fn the_service_unit_runs_the_collector() {
         let u = super::collector_unit("/opt/nm/nemo-monitor");
         assert!(u.contains("ExecStart=\"/opt/nm/nemo-monitor\" --collect") && u.contains("WantedBy=default.target"));
+    }
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    #[test]
+    fn old_rows_still_read_and_new_rows_keep_the_pressure() {
+        let old = "1700000000,10.0,80.0,6000,0,0,0,0,1.00,90,100,firefox,12.0,firefox,900";
+        let s = Sample::from_csv(old).unwrap();
+        assert_eq!((s.psi, s.swap_out), (-1.0, -1.0));
+        assert!(!s.short_of_memory(), "80 % used and 6 GB of swap parked is not slow memory (this used to be flagged)");
+        let hot = Sample { mem: 80.0, psi: 25.0, swap_out: 0.0, ..s.clone() };
+        assert!(hot.short_of_memory());
+        let back = Sample::from_csv(&hot.to_csv()).unwrap();
+        assert_eq!((back.psi, back.swap_out), (25.0, 0.0));
+        let full = Sample { mem: 96.0, ..s };
+        assert!(full.short_of_memory(), "almost nothing left, pressure unknown");
     }
 }
