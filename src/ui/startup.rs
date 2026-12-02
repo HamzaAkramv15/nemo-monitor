@@ -22,6 +22,9 @@ pub struct StartState {
     sel: Option<u64>,
     sort: usize,
     desc: bool,
+    /// a switch-off or switch-on waiting for the person's yes: the item's id and which way
+    confirm: Option<(u64, bool)>,
+    msg: Option<(String, bool)>,
 }
 
 fn id(it: &StartupItem) -> u64 {
@@ -173,8 +176,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
             st.sel = Some(i);
         }
         ui.add_space(S2);
-        let sel = st.sel;
-        card(ui, |ui| detail(ui, level, sel, &items));
+        card(ui, |ui| detail(ui, level, &mut *st, &items));
         return;
     }
     let sel0 = st.sel;
@@ -191,7 +193,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
             clicked = out.clicked;
         },
         |ui, _w| {
-            card(ui, |ui| detail(ui, level, sel0, &items));
+            card(ui, |ui| detail(ui, level, &mut *st, &items));
         },
     );
     if let Some(cix) = sort_col {
@@ -202,8 +204,9 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
     }
 }
 
-fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
-    let Some(it) = sel.and_then(|s| items.iter().find(|i| id(i) == s)) else {
+fn detail(ui: &mut Ui, level: Level, st: &mut StartState, items: &[&StartupItem]) {
+    let sel = st.sel;
+    let Some(it) = sel.and_then(|s| items.iter().find(|i| id(i) == s)).copied() else {
         title(ui, &tr("Select an item"));
         dim(ui, tr("Pick a row to see what it does and how to turn it off."));
         return;
@@ -250,6 +253,17 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
     }
     ui.add_space(8.0);
     ui.separator();
+    small_caps(ui, "Why does it start?");
+    let why = if it.scope.contains("autostart") {
+        if it.user_added { "There is an entry for it in your own autostart folder, so your desktop starts it every time you log in." } else { "The system ships an autostart entry for it, so every user's desktop starts it at login." }
+    } else if it.scope.starts_with("Your") {
+        if it.user_added { "It is a service of your own user manager that you (or a program you installed) switched on, so it starts with your login." } else { "It is a service that comes with the system and starts with your login." }
+    } else {
+        "It is a service of the computer that is switched on, so it starts when the computer does."
+    };
+    ui.add(egui::Label::new(tr(why)).wrap());
+    ui.add_space(8.0);
+    ui.separator();
     small_caps(ui, "Do I need it?");
     let off_cmd = if it.scope.contains("autostart") { format!("remove or edit {}", it.path) } else if it.scope.starts_with("Your") { format!("systemctl --user disable --now {}", it.label) } else { format!("sudo systemctl disable --now {}", it.label) };
     ui.add(egui::Label::new(tr(level.pick(
@@ -259,10 +273,54 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
     ))).wrap());
     if !is_sys && level != Level::Beginner {
         ui.horizontal_wrapped(|ui| {
-            ui.label(mono(off_cmd.clone()));
+            ui.add(egui::Label::new(mono(off_cmd.clone())).wrap());
             if small_btn(ui, tr("Copy")).clicked() {
                 ui.ctx().copy_text(off_cmd.clone());
             }
         });
+    }
+    // switching it off or on, for what is the person's own; the system's own is explained, not offered
+    ui.add_space(S2);
+    let plan = nemo_monitor_core::startctl::plan(it);
+    let me = id(it);
+    let off = it.disabled == false;
+    match (&plan, st.confirm) {
+        (nemo_monitor_core::startctl::Plan::No(why), _) => {
+            ui.add_enabled(false, egui::Button::new(tr("Turn off")));
+            dim(ui, tr(why));
+        }
+        (_, Some((cid, to_off))) if cid == me => {
+            inset(ui, |ui| {
+                ui.label(RichText::new(tr(if to_off { "Turn this off?" } else { "Turn this on?" })).strong());
+                ui.add(egui::Label::new(nemo_monitor_core::startctl::describe(&plan, to_off)).wrap());
+                dim(ui, tr("You can reverse it here at any time."));
+                ui.horizontal(|ui| {
+                    if danger(ui, tr(if to_off { "Turn off" } else { "Turn on" })).clicked() {
+                        st.msg = Some(match nemo_monitor_core::startctl::apply(&plan, to_off) {
+                            Ok(m) => (m, true),
+                            Err(e) => (e, false),
+                        });
+                        st.confirm = None;
+                    }
+                    if btn(ui, tr("Cancel")).clicked() {
+                        st.confirm = None;
+                    }
+                });
+            });
+        }
+        _ => {
+            ui.horizontal_wrapped(|ui| {
+                if btn(ui, tr(if off { "Turn off…" } else { "Turn on…" })).clicked() {
+                    st.confirm = Some((me, off));
+                    st.msg = None;
+                }
+            });
+        }
+    }
+    if let Some((m, ok)) = &st.msg {
+        ui.add(egui::Label::new(RichText::new(m).color(if *ok { c_good() } else { c_bad() })).wrap());
+        if *ok {
+            dim(ui, tr("The list updates in a few seconds."));
+        }
     }
 }

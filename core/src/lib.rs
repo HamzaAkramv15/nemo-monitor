@@ -25,6 +25,7 @@ pub mod procact;
 pub mod recorder;
 pub mod report;
 pub mod state;
+pub mod startctl;
 pub mod store;
 pub mod volumes;
 pub mod why;
