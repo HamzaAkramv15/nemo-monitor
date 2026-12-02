@@ -84,14 +84,18 @@ pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             let busy = m("busy_pct");
             let (vu, vt) = (m("vram_used"), m("vram_total"));
             let temp = m("temp");
-            let (fc, fm) = (m("freq_mhz"), m("freq_max_mhz"));
+            let (fc, fm) = (m("freq_act_mhz").or(m("freq_mhz")), m("freq_max_mhz"));
             let power = m("power_w");
             let have_any = busy.is_some() || vu.is_some() || temp.is_some() || fc.is_some() || power.is_some();
             if let Some(b) = busy {
                 let v = b.value.unwrap_or(0.0) as f32;
-                ui.label(RichText::new(tr(if level == Level::Beginner { "How busy it is" } else { "Load" })).color(c_dim()));
+                let est = b.kind == nemo_monitor_core::metric::Kind::Estimated;
+                ui.label(RichText::new(tr(if est { if level == Level::Beginner { "How busy it is (estimate)" } else { "Load (estimated from idle time)" } } else if level == Level::Beginner { "How busy it is" } else { "Load" })).color(c_dim()));
                 bar(ui, v / 100.0, load_color(v, 60.0, 85.0), 8.0);
                 ui.label(mono(format!("{v:.0} %")));
+                if est && level != Level::Beginner {
+                    dim(ui, tr("Intel does not give the engine's load without special privileges. This is 100 % minus the time the engine spent in its deepest idle state, so it is a good guide, not an exact figure."));
+                }
             }
             if let (Some(u), Some(t)) = (vu, vt) {
                 let (uu, tt) = (u.value.unwrap_or(0.0), t.value.unwrap_or(1.0));
@@ -127,7 +131,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 };
                 dim(ui, tr(why));
             } else if busy.is_none() && d.vendor == "intel" {
-                dim(ui, tr("The Intel driver gives the clock but no load figure that can be read without extra permission."));
+                dim(ui, tr("The load appears after a few seconds: it is measured as a difference between two readings."));
             }
             if level != Level::Beginner {
                 ui.add_space(S1);

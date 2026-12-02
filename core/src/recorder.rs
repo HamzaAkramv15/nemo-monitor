@@ -14,6 +14,7 @@ pub struct Recorder {
     cpu_raw: Option<cpu::Raw>,
     disk_raw: Option<disk::Raw>,
     net_raw: Option<net::Raw>,
+    gpu_prev: gpu::Prev,
     last_ac: Option<f64>,
     last_throttle: Option<f64>,
     last_health_ms: i64,
@@ -29,7 +30,7 @@ fn find<'a>(v: &'a [Metric], id: &str) -> Option<&'a Metric> {
 
 impl Recorder {
     pub fn new(store: Store, fs: Fs) -> Recorder {
-        Recorder { store: Arc::new(Mutex::new(store)), fs, cpu_raw: None, disk_raw: None, net_raw: None, last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
+        Recorder { store: Arc::new(Mutex::new(store)), fs, cpu_raw: None, disk_raw: None, net_raw: None, gpu_prev: Default::default(), last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
     }
 
     /// read the fast collectors and write them; returns what was read (for the screens). Events from changes are written too.
@@ -48,7 +49,7 @@ impl Recorder {
         let (n, nraw) = net::collect(&self.fs, self.net_raw.as_ref(), at);
         self.net_raw = Some(nraw);
         all.extend(n);
-        all.extend(gpu::collect(&self.fs, at));
+        all.extend(gpu::collect_with(&self.fs, at, &mut self.gpu_prev));
         let _ = self.store.lock().unwrap().append(&all);
         if let Some(m) = find(&all, "cpu.throttle.count") {
             let now = m.value.unwrap_or(0.0);

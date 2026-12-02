@@ -221,7 +221,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
     ui.add_space(S2);
 
     let grouped = st.grouped.unwrap_or(level == Level::Beginner);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.add(egui::TextEdit::singleline(&mut st.search).hint_text(crate::i18n::tr("Search name, PID or user")).desired_width(240.0));
         if toggle(ui, "Group by app", grouped).clicked() {
             // switching between the application view and the process view keeps what was selected: an application becomes its main process, a process its application
