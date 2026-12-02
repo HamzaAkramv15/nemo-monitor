@@ -15,7 +15,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 nemo-px = { git = "https://github.com/HamzaAkramv15/nemo", tag = "px-v3.2.2" }
 
 [workspace]
-members = ["core"]
+members = ["core", "px"]
 
 [profile.release]
 opt-level = 3

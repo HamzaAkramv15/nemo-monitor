@@ -1,0 +1,20 @@
+[package]
+name = "nemo-monitor-px"
+version = "0.2.0"
+edition = "2021"
+description = "Nemo Monitor in the pixel look of the Nemo desktop (nemo-px): the same core, drawn like the other Nemo apps"
+
+[[bin]]
+name = "nemo-monitor-px"
+path = "src/main.rs"
+
+[dependencies]
+nemo-monitor-core = { path = "../core" }
+nemo-px = { git = "https://github.com/HamzaAkramv15/nemo", tag = "px-v3.3.0", features = ["tiny5", "a11y"] }
+smithay-client-toolkit = "0.20"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+calloop-wayland-source = "0.4"
+calloop = "0.14"
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
