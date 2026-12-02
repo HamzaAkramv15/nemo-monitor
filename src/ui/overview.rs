@@ -111,14 +111,9 @@ fn top<'a>(c: &'a Ctx, n: usize, key: impl Fn(&ProcInfo) -> f64) -> Vec<(String,
 
 fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let s = c.snap;
-    let w = worst(c.findings);
-    let sc = score(c.findings);
-    let (col, head, sub) = match w {
-        Sev::Good => (c_good(), "Your computer is healthy", "Everything we looked at is in a normal range."),
-        Sev::Note => (c_info(), "Your computer is doing fine", "A couple of small things are worth knowing about."),
-        Sev::Warn => (c_warn(), "Your computer needs a little care", "Something is outside the normal range. It is easy to fix."),
-        Sev::Bad => (c_bad(), "Your computer needs attention", "One thing needs action soon. We will show you what to do."),
-    };
+    let v = crate::diagnostics::verdict(c.findings);
+    let (w, sc) = (v.sev, v.score);
+    let (col, head, sub) = (match w { Sev::Good => c_good(), Sev::Note => c_info(), Sev::Warn => c_warn(), Sev::Bad => c_bad() }, v.head, v.sub.as_str());
     card(ui, |ui| {
         ui.horizontal(|ui| {
             gauge(ui, sc as f32 / 100.0, col, &format!("{}", sc), "out of 100", 104.0);
@@ -230,7 +225,7 @@ fn metric_tile(ui: &mut Ui, icon: Icon, name: &str, big: String, sub: String, co
 fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let s = c.snap;
     let w = worst(c.findings);
-    let sc = score(c.findings);
+    let sc = crate::diagnostics::verdict(c.findings).score;
     let att = c.findings.iter().filter(|x| x.sev >= Sev::Warn).count();
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -355,7 +350,7 @@ fn chart_card(ui: &mut Ui, icon: Icon, title: &str, series: &[Series], max: f32,
 fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let s = c.snap;
     let hw = &c.slow.hardware;
-    let sc = score(c.findings);
+    let sc = crate::diagnostics::verdict(c.findings).score;
     let ncores = s.cores.len().max(1) as f32;
 
     // ---- instrument strip

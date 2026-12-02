@@ -21,6 +21,12 @@ pub fn parse_psi(t: &str) -> Vec<(String, f64, f64, f64, f64)> {
     }).collect()
 }
 
+/// pages swapped in and out since boot, from /proc/vmstat (pswpin, pswpout)
+pub fn parse_vmstat_swap(t: &str) -> Option<(u64, u64)> {
+    let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k).and_then(|r| r.trim().parse::<u64>().ok()));
+    Some((get("pswpin ")?, get("pswpout ")?))
+}
+
 /// what a pressure level means for a person (some, 10-second average, percent of time spent waiting)
 pub fn pressure_words(some_avg10: f64) -> &'static str {
     if some_avg10 < 1.0 {
@@ -98,6 +104,13 @@ pub fn collect(fs: &Fs, at: u64) -> Vec<Metric> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn swap_counters_come_from_vmstat() {
+        let t = "nr_free_pages 10\npswpin 120\npswpout 4500\npgfault 5\n";
+        assert_eq!(super::parse_vmstat_swap(t), Some((120, 4500)));
+        assert_eq!(super::parse_vmstat_swap("nothing here"), None);
+    }
+
     use super::*;
     use crate::collect::tree;
 

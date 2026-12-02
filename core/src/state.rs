@@ -90,6 +90,10 @@ pub struct History {
     pub cpu: VecDeque<f32>,
     pub mem: VecDeque<f32>,
     pub swap: VecDeque<f32>,
+    /// bytes per second swapped out, per sample (0 when the system does not say)
+    pub swap_out: VecDeque<f32>,
+    /// memory pressure, "some" in percent, per sample
+    pub psi_some: VecDeque<f32>,
     pub disk_r: VecDeque<f32>,
     pub disk_w: VecDeque<f32>,
     pub net_rx: VecDeque<f32>,
@@ -109,6 +113,8 @@ impl History {
         push(&mut self.cpu, s.cpu_total);
         push(&mut self.mem, if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 });
         push(&mut self.swap, s.swap_used as f32);
+        push(&mut self.swap_out, s.swap_out_bps.unwrap_or(0) as f32);
+        push(&mut self.psi_some, s.psi_mem.map(|p| p.0).unwrap_or(0.0));
         push(&mut self.disk_r, s.disk_read_bps as f32);
         push(&mut self.disk_w, s.disk_write_bps as f32);
         push(&mut self.net_rx, s.net_rx_bps as f32);

@@ -111,9 +111,10 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
 // =============================================================== BEGINNER
 
 fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
-    let sc = score(c.findings);
-    let (word, col) = health_word(sc);
-    let w = worst(c.findings);
+    let v = crate::diagnostics::verdict(c.findings);
+    let sc = v.score;
+    let (word, col) = (v.word, sev_color(v.sev));
+    let w = v.sev;
     let todo: Vec<&Check> = {
         let mut v: Vec<&Check> = c.findings.iter().filter(|x| x.sev >= Sev::Warn).collect();
         v.sort_by(|a, b| b.sev.cmp(&a.sev));
@@ -126,12 +127,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             ui.add_space(S4);
             ui.vertical(|ui| {
                 ui.add_space(S2);
-                ui.label(RichText::new(match w {
-                    Sev::Good => "Your computer is in great shape",
-                    Sev::Note => "Your computer is doing fine",
-                    Sev::Warn => "Your computer needs a little care",
-                    Sev::Bad => "Your computer needs attention",
-                }).size(22.0).strong());
+                ui.add(egui::Label::new(RichText::new(v.head).size(22.0).strong()).wrap());
                 ui.add(egui::Label::new(RichText::new(match todo.len() {
                     0 => "We checked your speed, memory, storage, battery, internet and more. Nothing needs your attention.".to_string(),
                     1 => "We checked everything. There is 1 thing worth doing - it is listed below.".to_string(),
@@ -278,12 +274,12 @@ fn sev_rank(s: Sev) -> u8 {
 }
 
 fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
-    let sc = score(c.findings);
+    let sc = crate::diagnostics::verdict(c.findings).score;
     let count = |s: Sev| c.findings.iter().filter(|x| x.sev == s).count();
 
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            stat(ui, "Health score", &format!("{} / 100", sc), health_word(sc).1);
+            stat(ui, "Health score", &format!("{} / 100", sc), sev_color(crate::diagnostics::verdict(c.findings).sev));
             ui.add_space(S5);
             for (s, n) in [(Sev::Bad, count(Sev::Bad)), (Sev::Warn, count(Sev::Warn)), (Sev::Note, count(Sev::Note)), (Sev::Good, count(Sev::Good))] {
                 ui.vertical(|ui| {
@@ -466,11 +462,11 @@ fn metric_chart(ui: &mut Ui, c: &Ctx, m: Metric) {
 }
 
 fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
-    let sc = score(c.findings);
+    let sc = crate::diagnostics::verdict(c.findings).score;
     let count = |s: Sev| c.findings.iter().filter(|x| x.sev == s).count();
     card(ui, |ui| {
         ui.horizontal(|ui| {
-            stat(ui, "Score", &format!("{}", sc), health_word(sc).1);
+            stat(ui, "Score", &format!("{}", sc), sev_color(crate::diagnostics::verdict(c.findings).sev));
             ui.add_space(S4);
             stat(ui, "Checks", &c.findings.len().to_string(), c_text());
             ui.add_space(S4);

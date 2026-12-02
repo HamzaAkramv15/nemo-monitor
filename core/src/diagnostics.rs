@@ -266,18 +266,35 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.metric = Some(Metric::Mem);
     out.push(c);
 
-    let sev = if swap_gb >= th.swap_bad_gb { Sev::Bad } else if swap_gb >= th.swap_warn_gb { Sev::Warn } else { Sev::Good };
-    let mut c = Check::new("swap", Cat::Memory, sev, match sev { Sev::Good => "Little or no swapping", _ => "The computer is swapping memory to the drive" });
-    c.short = if sev == Sev::Good { "Not using the drive as memory.".into() } else { "Using the drive as extra memory.".into() };
-    c.b = if sev == Sev::Good { "Your computer is not using the drive as emergency memory.".into() } else { "Your computer is using part of the drive as overflow memory. That works, but it is slower and wears the drive a little.".into() };
-    c.i = format!("Swap in use: {} (warning from {:.1} GB). Swap is drive space used when RAM runs out.", bytes(s.swap_used), th.swap_warn_gb);
-    c.a = format!("vm.swapusage: {} used of {} (dynamic swapfiles under /System/Volumes/VM). Swap occupancy alone is not pressure: the system may park cold pages there early. Watch the swapout counter rate instead.", bytes(s.swap_used), bytes(s.swap_total));
-    c = c.ev("Swap used", bytes(s.swap_used), &format!("< {:.1} GB", th.swap_warn_gb), "sysinfo / sysctl vm.swapusage")
-        .ev("Swapouts (cumulative)", slow.vm.as_ref().map(|v| v.swapouts.to_string()).unwrap_or("n/a".into()), "-", "vm_stat");
-    c.measured = bytes(s.swap_used);
-    c.normal = format!("below {:.1} GB", th.swap_warn_gb);
-    c.bar = Some((swap_gb / (th.swap_bad_gb * 1.5), th.swap_warn_gb / (th.swap_bad_gb * 1.5), th.swap_bad_gb / (th.swap_bad_gb * 1.5)));
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit heavy apps and restart the computer to clear swap.".into()] };
+    // Swap that is merely occupied is normal on Linux: the kernel parks cold pages there on purpose. What says the computer is short of memory is swap in
+    // ACTIVE use (pages going in and out, sustained) and programs waiting for memory (the kernel's own pressure numbers).
+    let press = MemPressure {
+        swap_out_bps: if h.swap_out.is_empty() || s.swap_out_bps.is_none() { None } else { Some(History::avg(&h.swap_out, 30)) },
+        psi_some: s.psi_mem.map(|p| p.0),
+        psi_full: s.psi_mem.map(|p| p.1),
+    };
+    let sev = memory_pressure_sev(&press);
+    let mut c = Check::new("swap", Cat::Memory, sev, match sev {
+        Sev::Good => "Memory is not under pressure",
+        Sev::Note => "Memory is under a little pressure",
+        _ => "The computer is short of memory",
+    });
+    let parked = if s.swap_used > 0 { format!(" {} is parked in swap, which is normal when nothing is moving in and out.", bytes(s.swap_used)) } else { String::new() };
+    c.short = match sev { Sev::Good => "Nothing is waiting for memory.".into(), Sev::Note => "Now and then something waits for memory.".into(), _ => "Programs are waiting for memory.".into() };
+    c.b = match sev {
+        Sev::Good => format!("Nothing is waiting for memory.{parked}"),
+        Sev::Note => "Now and then a program has to wait for memory. That is usually harmless.".to_string(),
+        _ => "Programs are often waiting for memory, and the computer is moving data between memory and the drive. That makes everything feel slow.".to_string(),
+    };
+    c.i = format!("Waiting for memory (10 s): {}. Swapped out (30 s average): {}. Swap occupied: {} of {}.", press.psi_some.map(|p| format!("{p:.0} %")).unwrap_or_else(|| "not reported by this kernel".into()), press.swap_out_bps.map(|b| format!("{}/s", bytes(b as u64))).unwrap_or_else(|| "not measured".into()), bytes(s.swap_used), bytes(s.swap_total));
+    c.a = format!("/proc/pressure/memory some avg10 = {}, full avg10 = {}; /proc/vmstat pswpout rate (30 s) = {}; swap occupied {} of {}. Occupancy alone is not pressure.", press.psi_some.map(|p| format!("{p:.1}")).unwrap_or_else(|| "n/a".into()), press.psi_full.map(|p| format!("{p:.1}")).unwrap_or_else(|| "n/a".into()), press.swap_out_bps.map(|b| format!("{b:.0} B/s")).unwrap_or_else(|| "n/a".into()), bytes(s.swap_used), bytes(s.swap_total));
+    c = c.ev("Waiting for memory (some, 10 s)", press.psi_some.map(|p| format!("{p:.0} %")).unwrap_or_else(|| "n/a".into()), "< 10 %", "/proc/pressure/memory")
+        .ev("Swapped out (30 s average)", press.swap_out_bps.map(|b| format!("{}/s", bytes(b as u64))).unwrap_or_else(|| "n/a".into()), "< 4 MB/s", "/proc/vmstat")
+        .ev("Swap occupied", bytes(s.swap_used), "informational", "sysinfo");
+    c.measured = press.psi_some.map(|p| format!("{p:.0} % waiting")).unwrap_or_else(|| "not measured".into());
+    c.normal = "under 10 % waiting".into();
+    c.bar = press.psi_some.map(|p| (p / 60.0, 10.0 / 60.0, 30.0 / 60.0));
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Close the programs using the most memory (see Processes, sorted by memory).".into(), "If it happens often, the computer needs more memory, or a program is leaking.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
     out.push(c);
 
@@ -519,6 +536,34 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     out
 }
 
+/// What the kernel and the swap counters say about memory, averaged over a short window. `None` means "this system does not say", never zero.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct MemPressure {
+    /// bytes per second swapped out (30 s average)
+    pub swap_out_bps: Option<f32>,
+    /// percent of the last 10 s that some program waited for memory
+    pub psi_some: Option<f32>,
+    /// percent of the last 10 s that every program waited
+    pub psi_full: Option<f32>,
+}
+
+/// The limits come from what they mean: stalls of 10 % of the time are visible to the person (the kernel documentation's own example of "some" pressure
+/// that users notice); a "full" stall means nothing could run; several MB/s of sustained swap-out is the drive being used as memory, not parking.
+pub fn memory_pressure_sev(p: &MemPressure) -> Sev {
+    let mut sev = Sev::Good;
+    let mut raise = |s: Sev| if s > sev { sev = s };
+    if let Some(some) = p.psi_some {
+        raise(if some >= 40.0 { Sev::Bad } else if some >= 10.0 { Sev::Warn } else if some >= 3.0 { Sev::Note } else { Sev::Good });
+    }
+    if let Some(full) = p.psi_full {
+        raise(if full >= 15.0 { Sev::Bad } else if full >= 5.0 { Sev::Warn } else { Sev::Good });
+    }
+    if let Some(out) = p.swap_out_bps {
+        raise(if out >= 32e6 { Sev::Bad } else if out >= 4e6 { Sev::Warn } else { Sev::Good });
+    }
+    sev
+}
+
 pub fn worst(f: &[Check]) -> Sev {
     f.iter().map(|x| x.sev).max().unwrap_or(Sev::Good)
 }
@@ -539,4 +584,92 @@ pub fn score(f: &[Check]) -> u32 {
         };
     }
     s.clamp(0, 100) as u32
+}
+
+/// One verdict for the whole app: Overview, Diagnostics and Check-up all read this, so the colour, the word, the number and the reasons cannot disagree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    pub sev: Sev,
+    pub score: u32,
+    /// the word on the gauge, from the severity (never from the score alone)
+    pub word: &'static str,
+    pub head: &'static str,
+    pub sub: String,
+    /// the findings that cause it, worst first (at most two): (id, title, short)
+    pub reasons: Vec<(&'static str, String, String)>,
+}
+
+pub fn verdict(f: &[Check]) -> Verdict {
+    let sev = worst(f);
+    let mut bad: Vec<&Check> = f.iter().filter(|c| c.sev >= Sev::Warn).collect();
+    bad.sort_by(|a, b| b.sev.cmp(&a.sev));
+    let reasons: Vec<(&'static str, String, String)> = bad.iter().take(2).map(|c| (c.id, c.title.clone(), c.short.clone())).collect();
+    let notes = f.iter().filter(|c| c.sev == Sev::Note).count();
+    let (word, head, sub) = match sev {
+        Sev::Good if notes == 0 => ("Healthy", "Your computer is healthy", "Everything we looked at is in a normal range.".to_string()),
+        Sev::Good | Sev::Note => ("Fine", "Your computer is doing fine", format!("{notes} small thing(s) are worth knowing about. Nothing needs doing.")),
+        Sev::Warn => ("Needs care", "Your computer needs a little care", format!("Because: {}.", reasons.iter().map(|r| r.1.to_lowercase()).collect::<Vec<_>>().join("; "))),
+        Sev::Bad => ("Needs attention", "Your computer needs attention", format!("Because: {}.", reasons.iter().map(|r| r.1.to_lowercase()).collect::<Vec<_>>().join("; "))),
+    };
+    // the score is a summary of the same findings, and it never contradicts them: a warning keeps it under 90, a problem under 70
+    let mut sc = score(f);
+    match sev {
+        Sev::Warn => sc = sc.min(89),
+        Sev::Bad => sc = sc.min(69),
+        _ => {}
+    }
+    Verdict { sev, score: sc, word, head, sub, reasons }
+}
+
+#[cfg(test)]
+mod verdict_tests {
+    use super::*;
+
+    #[test]
+    fn swap_that_is_only_occupied_is_not_a_problem() {
+        // 6 GB parked in swap, nothing moving, nobody waiting: normal Linux behaviour
+        let p = MemPressure { swap_out_bps: Some(0.0), psi_some: Some(0.0), psi_full: Some(0.0) };
+        assert_eq!(memory_pressure_sev(&p), Sev::Good);
+    }
+
+    #[test]
+    fn real_pressure_is_detected_from_waiting_and_from_swap_traffic() {
+        assert_eq!(memory_pressure_sev(&MemPressure { psi_some: Some(12.0), ..Default::default() }), Sev::Warn);
+        assert_eq!(memory_pressure_sev(&MemPressure { psi_some: Some(55.0), ..Default::default() }), Sev::Bad);
+        assert_eq!(memory_pressure_sev(&MemPressure { psi_full: Some(8.0), ..Default::default() }), Sev::Warn);
+        assert_eq!(memory_pressure_sev(&MemPressure { swap_out_bps: Some(8e6), ..Default::default() }), Sev::Warn, "swap in active use");
+        assert_eq!(memory_pressure_sev(&MemPressure { swap_out_bps: Some(50e6), ..Default::default() }), Sev::Bad);
+        assert_eq!(memory_pressure_sev(&MemPressure { psi_some: Some(4.0), ..Default::default() }), Sev::Note, "now and then");
+    }
+
+    #[test]
+    fn a_system_that_does_not_report_pressure_is_not_called_unhealthy() {
+        assert_eq!(memory_pressure_sev(&MemPressure::default()), Sev::Good);
+    }
+
+    fn ck(id: &'static str, sev: Sev, title: &str) -> Check {
+        let mut c = Check::new(id, Cat::Memory, sev, title);
+        c.short = format!("{title}.");
+        c
+    }
+
+    #[test]
+    fn the_verdict_names_its_reasons_and_never_contradicts_the_score() {
+        let f = vec![ck("a", Sev::Good, "Fine"), ck("b", Sev::Warn, "Memory use is high"), ck("c", Sev::Note, "Some note")];
+        let v = verdict(&f);
+        assert_eq!(v.sev, Sev::Warn);
+        assert!(v.score <= 89, "a warning keeps the score out of the green band: {}", v.score);
+        assert_eq!(v.word, "Needs care");
+        assert_eq!(v.reasons.len(), 1);
+        assert!(v.sub.contains("memory use is high"), "{}", v.sub);
+        let healthy = verdict(&[ck("a", Sev::Good, "x")]);
+        assert_eq!((healthy.sev, healthy.score, healthy.word), (Sev::Good, 100, "Healthy"));
+        assert!(healthy.reasons.is_empty());
+        let notes = verdict(&[ck("n", Sev::Note, "Drive health is not reported")]);
+        assert_eq!(notes.sev, Sev::Note);
+        assert_eq!(notes.word, "Fine", "a note is not a warning");
+        let bad = verdict(&[ck("a", Sev::Bad, "Disk is full"), ck("b", Sev::Warn, "Memory use is high")]);
+        assert!(bad.score <= 69);
+        assert_eq!(bad.reasons[0].1, "Disk is full", "worst first");
+    }
 }

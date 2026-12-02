@@ -82,6 +82,11 @@ pub struct Snapshot {
     pub mem_avail: u64,
     pub swap_total: u64,
     pub swap_used: u64,
+    /// bytes per second swapped in and out right now (None: this system does not say)
+    pub swap_in_bps: Option<u64>,
+    pub swap_out_bps: Option<u64>,
+    /// share of the last 10 s some program (some) or all programs (full) waited for memory, in percent (None: no pressure information on this kernel)
+    pub psi_mem: Option<(f32, f32)>,
     pub procs: Vec<ProcInfo>,
     pub disks: Vec<DiskInfo>,
     pub disk_read_bps: u64,
@@ -312,6 +317,7 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
     let mut read_total = 0u64;
     let mut write_total = 0u64;
     let mut net_prev: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut swap_prev: Option<(u64, u64, Instant)> = None;
     let pk = ProcessRefreshKind::nothing()
         .with_cpu()
         .with_memory()
@@ -442,6 +448,26 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
             if seen.contains(&k) { false } else { seen.push(k); true }
         });
 
+        // swap activity and memory pressure (Linux): what actually says the machine is short of memory, unlike how much swap is occupied
+        let swap_rates = {
+            let now = Instant::now();
+            let cur = std::fs::read_to_string("/proc/vmstat").ok().and_then(|t| crate::collect::memory::parse_vmstat_swap(&t));
+            let r = match (cur, swap_prev) {
+                (Some((i, o)), Some((pi, po, t0))) => {
+                    let secs = now.duration_since(t0).as_secs_f64().max(0.2);
+                    (Some((i.saturating_sub(pi) as f64 * 4096.0 / secs) as u64), Some((o.saturating_sub(po) as f64 * 4096.0 / secs) as u64))
+                }
+                _ => (None, None),
+            };
+            swap_prev = cur.map(|(i, o)| (i, o, now));
+            r
+        };
+        let psi_mem = std::fs::read_to_string("/proc/pressure/memory").ok().and_then(|t| {
+            let v = crate::collect::memory::parse_psi(&t);
+            let some = v.iter().find(|r| r.0 == "some")?.1 as f32;
+            let full = v.iter().find(|r| r.0 == "full").map(|r| r.1 as f32).unwrap_or(0.0);
+            Some((some, full))
+        });
         let cpus = sys.cpus();
         let la = System::load_average();
         let snap = Snapshot {
@@ -455,6 +481,9 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
             mem_avail: sys.available_memory(),
             swap_total: sys.total_swap(),
             swap_used: sys.used_swap(),
+            swap_in_bps: swap_rates.0,
+            swap_out_bps: swap_rates.1,
+            psi_mem,
             procs,
             disks: disk_list,
             disk_read_bps: (dr as f64 / dt) as u64,
