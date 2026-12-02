@@ -52,10 +52,10 @@ fn cpu(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     );
     ui.add_space(8.0);
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             stat(ui, level.pick("Busy", "Usage", "Utilisation"), &format!("{:.0}%", s.cpu_total), load_color(s.cpu_total, 60.0, 85.0));
             ui.add_space(24.0);
-            stat(ui, level.pick("Helpers working", "Cores", "Cores (phys/logical)"), &if level == Level::Advanced { format!("{} / {}", s.physical_cores, s.cores.len()) } else { s.cores.len().to_string() }, c_text());
+            stat(ui, level.pick("Things it can do at once", "Logical CPUs (threads)", "Cores (phys/logical)"), &if level == Level::Advanced { format!("{} / {}", s.physical_cores, s.cores.len()) } else { s.cores.len().to_string() }, c_text());
             if level != Level::Beginner && s.cpu_freq_mhz > 0 {
                 ui.add_space(24.0);
                 stat(ui, "Max speed", &format!("{:.2} GHz", s.cpu_freq_mhz as f32 / 1000.0), c_text());
@@ -128,7 +128,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     ui.add_space(8.0);
     let pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             stat(ui, level.pick("In use", "Used", "Used"), &if level == Level::Beginner { level::bytes_words(s.mem_used) } else { level::bytes(s.mem_used) }, load_color(pct, 75.0, 90.0));
             ui.add_space(24.0);
             stat(ui, level.pick("Total", "Installed", "Physical"), &level::bytes(s.mem_total), c_text());
@@ -136,6 +136,28 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
             stat(ui, level.pick("Overflow on drive", "Swap used", "Swap used / total"), &if level == Level::Advanced { format!("{} / {}", level::bytes(s.swap_used), level::bytes(s.swap_total)) } else { level::bytes(s.swap_used) }, if s.swap_used > 2_000_000_000 { c_warn() } else { c_text() });
         });
         ui.add_space(8.0);
+        // Linux: in use by programs / kept ready to speed things up (cache, given back when a program asks) / empty
+        {
+            let get = |id: &str| c.env.latest.iter().find(|m| m.id == id && m.is_ok()).and_then(|m| m.value);
+            if let (Some(total), Some(avail), Some(free)) = (get("mem.total"), get("mem.available"), get("mem.free")) {
+                let used = (total - avail).max(0.0);
+                let cache = (avail - free).max(0.0);
+                let t = total.max(1.0) as f32;
+                let segs = [(used as f32 / t, c_accent()), (cache as f32 / t, c_cyan().linear_multiply(0.7)), (free as f32 / t, c_good().linear_multiply(0.7))];
+                stacked_bar(ui, &segs, 26.0);
+                ui.horizontal_wrapped(|ui| {
+                    legend_dot(ui, c_accent(), &format!("{} {}", crate::i18n::tr(level.pick("In use by programs", "In use by programs", "Used (total − available)")), level::bytes(used as u64)));
+                    legend_dot(ui, c_cyan().linear_multiply(0.7), &format!("{} {}", crate::i18n::tr(level.pick("Kept ready to speed things up", "Cache (reclaimable)", "Cache and buffers (reclaimable)")), level::bytes(cache as u64)));
+                    legend_dot(ui, c_good().linear_multiply(0.7), &format!("{} {}", crate::i18n::tr("Empty"), level::bytes(free as u64)));
+                });
+                // cached memory is not lost memory: say it where people look for the reason their RAM seems full
+                dim(ui, crate::i18n::tr(level.pick(
+                    "The computer uses spare memory to keep files it may need again. That memory is given back the moment a program asks for it, so it does not count as used, and a full-looking memory is normal.",
+                    "Linux fills free RAM with the file cache on purpose. Cache is reclaimable: it counts as available, not as used. Low 'empty' memory is normal; what matters is 'available' and whether programs wait for memory.",
+                    "Used = MemTotal − MemAvailable. MemAvailable already counts the reclaimable cache (Cached, Buffers, SReclaimable), so 'free' alone understates what a program can get. Pressure and swap traffic say whether memory is short.",
+                )));
+            }
+        }
         if let (Some(vm), true) = (&c.slow.vm, level != Level::Beginner) {
             let total = s.mem_total.max(1) as f32;
             let ps = vm.page_size;

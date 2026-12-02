@@ -52,7 +52,7 @@ pub fn collect(fs: &Fs, at: u64) -> Vec<Metric> {
                 v.push(Metric::ok("mem.available", "Available without swapping", a, Unit::Bytes, "proc/meminfo MemAvailable", at));
                 v.push(Metric::ok("mem.used_pct", "Memory in use", 100.0 * (t - a) / t, Unit::Percent, "proc/meminfo", at));
             }
-            for (id, label, key) in [("mem.cached", "File cache", "Cached"), ("mem.dirty", "Waiting to be written to disk", "Dirty"), ("swap.total", "Swap", "SwapTotal")] {
+            for (id, label, key) in [("mem.cached", "File cache", "Cached"), ("mem.free", "Completely empty", "MemFree"), ("mem.buffers", "Buffers", "Buffers"), ("mem.dirty", "Waiting to be written to disk", "Dirty"), ("swap.total", "Swap", "SwapTotal")] {
                 if let Some(x) = g(key) {
                     v.push(Metric::ok(id, label, x, Unit::Bytes, format!("proc/meminfo {key}"), at));
                 }

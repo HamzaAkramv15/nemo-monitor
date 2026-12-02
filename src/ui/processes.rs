@@ -103,8 +103,10 @@ fn hash_str(s: &str) -> u64 {
 }
 
 fn cpu_word(share: f32) -> (&'static str, Color32) {
-    if share < 1.0 {
-        ("barely working", c_good())
+    if share < 0.5 {
+        ("resting", c_good())
+    } else if share < 1.0 {
+        ("very light", c_good())
     } else if share < 8.0 {
         ("light", c_good())
     } else if share < 30.0 {
@@ -255,25 +257,27 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         ui.add_space(S2);
         inspector(ui, c, st, &groups, grouped, insp_h);
     } else {
-        let detail_w = 330.0_f32.min(avail.x * 0.34);
-        let table_w = avail.x - detail_w - S3;
-        let height = (avail.y - 4.0).max(300.0);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(table_w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                ui.set_width(table_w);
-                let out = table::table(ui, &cols, &rows, selected_id, (sort_col, st.desc), height - 34.0);
-                if let Some(col) = out.sort_col {
-                    on_sort(st, col);
-                }
-                if let Some(id) = out.clicked {
-                    select(st, id, &groups, grouped);
-                }
-            });
-            ui.allocate_ui_with_layout(vec2(detail_w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                ui.set_width(detail_w);
-                side_detail(ui, c, st, &groups, grouped);
-            });
-        });
+        // side by side when there is room, stacked (list, then the selected process) when there is not
+        let (desc, selected) = (st.desc, selected_id);
+        let mut out_sort: Option<usize> = None;
+        let mut out_click: Option<u64> = None;
+        split(
+            ui,
+            420.0,
+            300.0,
+            |ui, _w, h| {
+                let out = table::table(ui, &cols, &rows, selected, (sort_col, desc), (h - 34.0).max(240.0));
+                out_sort = out.sort_col;
+                out_click = out.clicked;
+            },
+            |ui, _w| side_detail(ui, c, st, &groups, grouped),
+        );
+        if let Some(col) = out_sort {
+            on_sort(st, col);
+        }
+        if let Some(id) = out_click {
+            select(st, id, &groups, grouped);
+        }
     }
     confirm_dialog(ui.ctx(), c, st);
 }
@@ -305,11 +309,11 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
         });
         let (cols, keys): (Vec<Col>, Vec<Option<SortKey>>) = match level {
             Level::Beginner => (
-                vec![col("App", 0.0, false, "Apps and the helpers they started, added together."), col("Brain use", 150.0, false, "How much of the whole computer's thinking power this app uses."), col("Memory use", 200.0, false, "How much working memory it holds."), col("Kind", 120.0, false, "")],
+                vec![col("App", 0.0, false, "Apps and the helpers they started, added together."), col("Processor use", 170.0, false, "How much of the whole computer's processing power this app uses, and how it compares with the busiest app on the list."), col("Memory use", 210.0, false, "How much working memory it holds."), col("Kind", 120.0, false, "")],
                 vec![Some(SortKey::Name), Some(SortKey::Cpu), Some(SortKey::Mem), None],
             ),
             _ => (
-                vec![col("App", 0.0, false, "Processes grouped by app bundle."), col("Procs", 60.0, true, "Number of processes in this app."), col("CPU %", 170.0, false, "Sum of CPU use (100% = one core)."), col("Memory", 170.0, false, "Sum of resident memory."), col("Disk R / W", 160.0, true, "Bytes read / written per second.")],
+                vec![col("App", 0.0, false, "Processes grouped by app bundle."), col("Processes", 80.0, true, "Number of processes in this app."), col("CPU %", 170.0, false, "Sum of CPU use (100% = one core)."), col("Memory", 170.0, false, "Sum of resident memory."), col("Disk R / W", 160.0, true, "Bytes read / written per second.")],
                 vec![Some(SortKey::Name), Some(SortKey::Count), Some(SortKey::Cpu), Some(SortKey::Mem), Some(SortKey::Disk)],
             ),
         };
@@ -324,10 +328,13 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
                         let (w, cc) = cpu_word(share);
                         let mf = g.mem as f32 / mem_total;
                         let (mw, mc) = mem_word(mf);
+                        // the bars are drawn against the busiest app on the list, so they show who uses more than whom even when the whole computer is calm
+                        let top_share = ord.iter().map(|&k| groups[k].cpu / ncores).fold(2.0_f32, f32::max);
+                        let top_mem = ord.iter().map(|&k| groups[k].mem as f32 / mem_total).fold(0.02_f32, f32::max);
                         vec![
                             Cell::T(format!("{}{}", g.app, if g.count > 1 { format!("  ({} parts)", g.count) } else { String::new() })),
-                            Cell::Bar((share / 40.0).min(1.0), cc, w.to_string()),
-                            Cell::Bar((mf * 4.0).min(1.0), mc, format!("{} · {}", mw, level::bytes(g.mem))),
+                            Cell::Bar((share / top_share).min(1.0), cc, format!("{:.0} % · {}", share, crate::i18n::tr(w))),
+                            Cell::Bar((mf / top_mem).min(1.0), mc, format!("{} · {}", level::bytes(g.mem), crate::i18n::tr(mw))),
                             Cell::C(info.kind.label().to_string(), c_dim()),
                         ]
                     }

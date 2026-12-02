@@ -86,7 +86,10 @@ pub fn headline(f: Option<&Fetched>, hidden: usize) -> (Sev, String) {
                 (_, 0) => (Sev::Good, format!("Nothing new: {hidden} snoozed.")),
                 (w, n) => {
                     let worst = w.map(sev).unwrap_or(Sev::Note);
-                    (worst, format!("{n} thing{} to look at.", if n == 1 { "" } else { "s" }))
+                    // name what they are: a count alone tells nothing
+                    let names: Vec<&str> = h.findings.iter().take(2).map(|x| x.what.as_str()).collect();
+                    let more = if n > 2 { format!(" and {} more", n - 2) } else { String::new() };
+                    (worst, format!("{n} thing{} to look at: {}{}.", if n == 1 { "" } else { "s" }, names.join("; "), more))
                 }
             }
         }
@@ -163,6 +166,13 @@ impl HealthState {
     }
 }
 
+/// the doctor's own rows (what is wrong, in its words) that belong to a finding: the section whose title shares a word with it, only the rows that are not fine
+fn doctor_rows<'a>(f: &'a Fetched, fi: &nemo::Finding) -> Vec<&'a nemo::Row> {
+    let Ok(d) = &f.doctor else { return vec![] };
+    let words: Vec<String> = format!("{} {}", fi.what, fi.id).to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3 && !["there", "problem", "with", "this", "that", "the"].contains(w)).map(|w| w.to_string()).collect();
+    d.sections.iter().filter(|sec| { let t = sec.title.to_lowercase(); words.iter().any(|w| t.contains(w.as_str())) }).flat_map(|sec| sec.rows.iter()).filter(|r| r.st != St::Ok).collect()
+}
+
 fn copy_btn(ui: &mut Ui, text: &str) {
     if small_btn(ui, "Copy").on_hover_text("Copy the command").clicked() {
         ui.ctx().copy_text(text.to_string());
@@ -217,10 +227,25 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
                 if !fi.why.is_empty() && level != Level::Beginner {
                     ui.label(RichText::new(&fi.why).color(c_dim()));
                 }
+                // what the desktop's doctor actually found, in its words: the person should not have to open a terminal to learn what is wrong
+                let rows = doctor_rows(&f, fi);
+                if !rows.is_empty() {
+                    ui.add_space(S1);
+                    ui.label(RichText::new(crate::i18n::tr("What was found")).color(c_dim()));
+                    for r in rows.iter().take(if level == Level::Beginner { 3 } else { 12 }) {
+                        ui.horizontal_wrapped(|ui| {
+                            status_icon(ui, st(r.st), 14.0);
+                            if level != Level::Beginner {
+                                ui.label(mono(r.name.clone()));
+                            }
+                            ui.add(egui::Label::new(RichText::new(&r.detail).color(c_text())).wrap());
+                        });
+                    }
+                }
                 if !fi.fix.is_empty() {
                     inset(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("What to do:").color(c_dim()));
+                            ui.label(RichText::new(crate::i18n::tr(if level == Level::Beginner { "How to fix it (paste into a terminal):" } else { "What to do:" })).color(c_dim()));
                             ui.label(mono(fi.fix.clone()));
                         });
                         ui.horizontal(|ui| {
@@ -256,12 +281,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
     }
     // ── the desktop's checks
     if level == Level::Beginner {
-        // a person who is not looking for details gets the count and nothing else; the sections are for the other two levels
-        if let Ok(d) = &f.doctor {
-            card(ui, |ui| {
-                ui.label(if d.problems == 0 { "The desktop's own check-up found nothing to fix.".to_string() } else { format!("The desktop's own check-up found {} thing(s) to look at. Switch to Technical to see them.", d.problems) });
-            });
-        }
+        // the findings above already say what is wrong; the doctor's long checklist is for the other two levels
         return;
     }
     section(ui, Icon::Diagnostics, "Checks");

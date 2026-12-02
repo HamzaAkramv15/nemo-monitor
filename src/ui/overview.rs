@@ -16,7 +16,7 @@ use crate::theme::*;
 use crate::widgets::*;
 
 /// the desktop's own health in one line, on top of the overview: the same sentence as the Health page, and a way in
-fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
+pub fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     // nothing to say until the first answer, and nothing when this is not a Nemo desktop (no shell to ask)
     let Some(f) = c.health else { return };
     if matches!(f.health, Err(crate::nemo::Problem::NoNemo)) {

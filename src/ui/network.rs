@@ -112,13 +112,14 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
         title(ui, level.pick("Connections to the network", "Network interfaces", "Interfaces"));
         let mut any = false;
         let mut ifs: Vec<&crate::data::NetIf> = s.nets.iter().filter(|n| !n.ips.is_empty() && !n.name.starts_with("lo")).collect();
-        ifs.sort_by_key(|n| (n.name.starts_with("utun"), n.name.clone()));
+        ifs.sort_by_key(|n| (n.name.starts_with("tun") || n.name.starts_with("wg"), n.name.clone()));
         for n in ifs {
             any = true;
             ui.horizontal(|ui| {
                 ui.label(RichText::new(match (level, n.name.as_str()) {
-                    (Level::Beginner, "en0") => "Wi-Fi or main connection (en0)".to_string(),
-                    (Level::Beginner, x) if x.starts_with("utun") => format!("Private tunnel / VPN ({})", x),
+                    (Level::Beginner, x) if x.starts_with("wl") => format!("Wi-Fi ({})", x),
+                    (Level::Beginner, x) if x.starts_with("en") || x.starts_with("eth") => format!("Network cable ({})", x),
+                    (Level::Beginner, x) if x.starts_with("tun") || x.starts_with("wg") || x.starts_with("tailscale") => format!("Private tunnel / VPN ({})", x),
                     _ => n.name.clone(),
                 }).strong());
                 pill(ui, "Connected", c_good());
@@ -142,6 +143,9 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     // Connections by app
     card(ui, |ui| {
         title(ui, level.pick("Which apps are using the internet?", "Connections by app", "Sockets by process"));
+        if c.slow.net_apps.is_empty() {
+            dim(ui, crate::i18n::tr("How fast each app downloads or uploads cannot be measured on Linux without special privileges, so none is shown. This list shows which apps have connections open."));
+        }
         if !c.slow.ready {
             dim(ui, "Looking...");
             return;
@@ -200,6 +204,9 @@ use crate::table::{self, Cell, Col, Row};
 fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     let s = c.snap;
     net_apps_card(ui, c);
+    if c.slow.net_apps.is_empty() {
+        dim(ui, crate::i18n::tr("Per-process network rates are not available on Linux without special privileges. The sockets by process are listed on the Network page at technical level."));
+    }
     ui.add_space(S3);
     card(ui, |ui| {
         section(ui, Icon::Performance, "Throughput statistics");
@@ -295,12 +302,15 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
 /// Which apps are using the internet: live rates plus today's totals.
 fn net_apps_card(ui: &mut Ui, c: &Ctx) {
     let level = c.level;
+    // nothing to show means no card: the limitation is said once, where the connections are listed
+    let today = c.usage.days.get(&crate::history::today_key()).is_some_and(|d| !d.net.is_empty());
+    if c.slow.net_apps.is_empty() && !today {
+        return;
+    }
+    ui.add_space(S3);
     card(ui, |ui| {
-        section(ui, Icon::Network, level.pick("Which apps are using the internet?", "Internet use by app", "Per-process network bytes (nettop)"));
+        section(ui, Icon::Network, level.pick("Which apps are using the internet?", "Internet use by app", "Network bytes by process"));
         let live = &c.slow.net_apps;
-        if live.is_empty() {
-            dim(ui, if cfg!(target_os = "macos") { "No app is moving much data right now." } else { "Speeds per app are not measured on Linux yet; the list further down shows which apps have connections open." });
-        }
         let mx = live.iter().map(|a| a.rx_bps + a.tx_bps).max().unwrap_or(1).max(1);
         for a in live.iter().take(if level == Level::Beginner { 5 } else { 8 }) {
             ui.horizontal(|ui| {

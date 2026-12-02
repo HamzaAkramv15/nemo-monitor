@@ -101,6 +101,8 @@ fn toast(ui: &mut Ui, st: &DiagState) {
 }
 
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
+    // the desktop's own findings sit above the computer's: one check-up, one place
+    super::overview::health_strip(ui, c, goto);
     match c.level {
         Level::Beginner => beginner(ui, c, st, goto),
         Level::Intermediate => technical(ui, c, st, goto),
