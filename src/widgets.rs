@@ -133,29 +133,54 @@ pub fn status_icon(ui: &mut Ui, s: Sev, size: f32) {
 // ---------------------------------------------------------------- text blocks
 
 pub fn explain(ui: &mut Ui, level: Level, b: &str, i: &str, a: &str) {
-    ui.add(egui::Label::new(RichText::new(level.pick(b, i, a)).color(c_text())).wrap());
+    ui.add(egui::Label::new(RichText::new(crate::i18n::tr(level.pick(b, i, a))).color(c_text())).wrap());
 }
 
 /// Compact "what is this?" banner tinted by the active level. Open by default for beginners,
 /// collapsed for experts (who want the data first).
+/// the explanations a person has already seen (one file, shared by every run): a banner opens by itself the first time and stays folded afterwards
+fn seen_set() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(|| {
+        let p = nemo_monitor_core::prefs::path().with_file_name("seen.txt");
+        std::sync::Mutex::new(std::fs::read_to_string(p).map(|t| t.lines().map(|l| l.to_string()).collect()).unwrap_or_default())
+    })
+}
+
+fn mark_seen(key: &str) {
+    if let Ok(mut s) = seen_set().lock() {
+        if s.insert(key.to_string()) {
+            let p = nemo_monitor_core::prefs::path().with_file_name("seen.txt");
+            if let Some(d) = p.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let mut v: Vec<&String> = s.iter().collect();
+            v.sort();
+            let _ = std::fs::write(p, v.iter().map(|x| x.as_str()).collect::<Vec<_>>().join("\n"));
+        }
+    }
+}
+
 pub fn about(ui: &mut Ui, level: Level, heading: &str, b: &str, i: &str, a: &str) {
     let c = level_color(level);
     let id = ui.make_persistent_id(("about", heading, level as u8));
+    let first_time = !seen_set().lock().map(|s| s.contains(heading)).unwrap_or(true);
     let slot = ui.painter().add(Shape::Noop);
     let out = Frame::new()
         .inner_margin(Margin { left: 14, right: 10, top: 6, bottom: 6 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, level == Level::Beginner);
+            let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, level == Level::Beginner && first_time);
             state
                 .show_header(ui, |ui| {
-                    ui.label(RichText::new(heading.to_lowercase()).color(c));
+                    ui.label(RichText::new(crate::i18n::tr(heading).to_lowercase()).color(c));
                 })
                 .body(|ui| {
                     ui.add_space(S1);
                     explain(ui, level, b, i, a);
                 });
         });
+    mark_seen(heading);
     let r = out.response.rect;
     ui.painter().set(slot, Shape::Vec(vec![Shape::rect_filled(r, CornerRadius::ZERO, c.gamma_multiply(0.07)), Shape::rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), CornerRadius::ZERO, c)]));
 }
@@ -523,5 +548,33 @@ pub fn term_label(ui: &mut Ui, text: RichText, key: &str) -> egui::Response {
             resp.on_hover_text("Click to learn what this means")
         }
         None => ui.label(text),
+    }
+}
+
+/// A list and its detail pane: side by side when there is room for both, stacked (the list, then the detail below it) when there is not, so neither is squeezed
+/// into a sliver. `list` gets the width and the height it may use; `detail` gets its width.
+pub fn split(ui: &mut Ui, min_list: f32, min_detail: f32, list: impl FnOnce(&mut Ui, f32, f32), detail: impl FnOnce(&mut Ui, f32)) {
+    let avail = ui.available_size();
+    if avail.x >= min_list + min_detail + 12.0 {
+        let dw = (avail.x * 0.42).clamp(min_detail, 400.0);
+        let tw = avail.x - dw - 12.0;
+        let h = avail.y.max(320.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(tw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(tw);
+                list(ui, tw, h);
+            });
+            ui.allocate_ui_with_layout(vec2(dw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(dw);
+                egui::ScrollArea::vertical().id_salt("split_detail").auto_shrink([false, false]).show(ui, |ui| detail(ui, dw));
+            });
+        });
+    } else {
+        let w = avail.x;
+        ui.allocate_ui_with_layout(vec2(w, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            list(ui, w, (avail.y * 0.55).max(260.0));
+        });
+        ui.add_space(S3);
+        detail(ui, w);
     }
 }

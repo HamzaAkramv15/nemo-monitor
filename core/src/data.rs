@@ -162,6 +162,8 @@ pub struct StartupItem {
     pub disabled: bool,
     pub running_pid: Option<u32>,
     pub last_exit: Option<i32>,
+    /// added by the person or an administrator (their own autostart entry, a unit under ~/.config or /etc), not shipped with the system
+    pub user_added: bool,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -1005,6 +1007,7 @@ fn read_startup_macos() -> Vec<StartupItem> {
                 disabled: d.get("Disabled").and_then(|x| x.as_boolean()).unwrap_or(false),
                 running_pid: pid,
                 last_exit: ex,
+                user_added: false,
             });
         }
     }

@@ -339,18 +339,20 @@ impl App {
                 ui.label(RichText::new(crate::i18n::tr(sec.name()).to_uppercase()).size(24.0).family(egui::FontFamily::Name("pixel".into())).color(c_accent()));
                 ui.label(RichText::new(crate::i18n::tr(self.tab.blurb()).to_lowercase()).color(c_dim()));
                 ui.add_space(S2);
-                ui.horizontal_wrapped(|ui| {
-                    // the tabs of the section (a section with one page has none)
-                    let tabs = sec.tabs();
-                    if tabs.len() > 1 {
+                // the tabs of the section (a section with one page has none), on a row of their own
+                let tabs = sec.tabs();
+                if tabs.len() > 1 {
+                    ui.horizontal_wrapped(|ui| {
                         let labels: Vec<String> = tabs.iter().map(|t| crate::i18n::tr(t.name()).to_string()).collect();
                         let refs: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
                         let cur = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
                         if let Some(i) = chips(ui, &refs, cur, c_accent()) {
                             open = Some(tabs[i]);
                         }
-                        ui.add_space(S4);
-                    }
+                    });
+                    ui.add_space(S1);
+                }
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(crate::i18n::tr("view as")).color(c_dim()));
                     let labels: Vec<String> = Level::ALL.iter().map(|l| crate::i18n::tr(l.name()).to_string()).collect();
                     let refs: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();

@@ -202,7 +202,50 @@ pub fn parse_autostart(file: &str, text: &str, scope: &str) -> StartupItem {
         disabled: desktop_field(text, "Hidden") == "true" || desktop_field(text, "X-GNOME-Autostart-enabled") == "false",
         running_pid: None,
         last_exit: None,
+        user_added: scope.starts_with("Your"),
     }
+}
+
+/// what an item is for a person: an app that starts with their login, a service they (or an administrator) added, or something the system itself runs
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartKind {
+    App,
+    Service,
+    System,
+}
+
+pub fn start_kind(it: &StartupItem) -> StartKind {
+    if it.scope.contains("autostart") {
+        if it.user_added { StartKind::App } else { StartKind::System }
+    } else if it.user_added {
+        StartKind::Service
+    } else {
+        StartKind::System
+    }
+}
+
+/// `systemctl show -p Id,FragmentPath` blocks → unit → where its file lives
+pub fn parse_fragments(text: &str) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for block in text.split("\n\n") {
+        let (mut id, mut path) = (String::new(), String::new());
+        for l in block.lines() {
+            if let Some(v) = l.strip_prefix("Id=") {
+                id = v.to_string();
+            } else if let Some(v) = l.strip_prefix("FragmentPath=") {
+                path = v.to_string();
+            }
+        }
+        if !id.is_empty() {
+            m.insert(id, path);
+        }
+    }
+    m
+}
+
+/// a unit file the person or an administrator made lives under the home folder's config or /etc; the system's own live under /usr or /lib
+pub fn unit_is_user_added(path: &str, home: &str) -> bool {
+    (!home.is_empty() && path.starts_with(&format!("{home}/.config/"))) || path.starts_with("/etc/systemd/")
 }
 
 /// `systemctl list-units --type=service --state=running` style rows → (unit, active)
@@ -247,6 +290,8 @@ pub fn startup() -> Vec<StartupItem> {
     // user services (enabled) and system services (enabled), with what is running right now
     let user_run = parse_running(&run("systemctl", &["--user", "show", "--type=service", "-p", "Id,MainPID,ActiveState"]).unwrap_or_default());
     let sys_run = parse_running(&run("systemctl", &["show", "--type=service", "-p", "Id,MainPID,ActiveState"]).unwrap_or_default());
+    let user_frag = parse_fragments(&run("systemctl", &["--user", "show", "--type=service", "-p", "Id,FragmentPath"]).unwrap_or_default());
+    let sys_frag = parse_fragments(&run("systemctl", &["show", "--type=service", "-p", "Id,FragmentPath"]).unwrap_or_default());
     for (args, scope) in [(vec!["--user"], "Your login (user service)"), (vec![], "Computer start (system service)")] {
         let mut a = args.clone();
         a.extend(["list-unit-files", "--type=service", "--state=enabled", "--no-legend", "--no-pager"]);
@@ -261,8 +306,11 @@ pub fn startup() -> Vec<StartupItem> {
                 disabled: false,
                 running_pid: None,
                 last_exit: None,
+                user_added: false,
             });
             if let Some(it) = items.last_mut() {
+                let frag = if scope.starts_with("Your") { &user_frag } else { &sys_frag };
+                it.user_added = frag.get(&it.label).map(|p| unit_is_user_added(p, &home)).unwrap_or(false);
                 let table = if scope.starts_with("Your") { &user_run } else { &sys_run };
                 it.running_pid = table.get(&it.label).copied().map(|p| p.max(1));
             }
@@ -438,6 +486,26 @@ mod tests {
         assert_eq!((c[0].process.as_str(), c[0].pid, c[0].proto.as_str(), c[0].state.as_str(), c[0].remote.as_str()), ("firefox", 1234, "TCP", "ESTABLISHED", "142.250.1.1:443"));
         assert_eq!((c[1].state.as_str(), c[1].remote.as_str()), ("LISTEN", ""));
         assert_eq!((c[2].process.as_str(), c[2].pid), ("", 0), "a socket with no known owner keeps empty fields");
+    }
+
+    #[test]
+    fn startup_items_are_sorted_into_apps_services_and_the_systems_own() {
+        let home = "/home/h";
+        assert!(unit_is_user_added("/home/h/.config/systemd/user/syncthing.service", home));
+        assert!(unit_is_user_added("/etc/systemd/system/my-backup.service", home));
+        assert!(!unit_is_user_added("/usr/lib/systemd/system/auditd.service", home));
+        assert!(!unit_is_user_added("/usr/lib/systemd/user/pipewire.service", home));
+        let m = parse_fragments("Id=a.service\nFragmentPath=/usr/lib/systemd/system/a.service\n\nId=b.service\nFragmentPath=\n");
+        assert_eq!(m.get("a.service").map(|s| s.as_str()), Some("/usr/lib/systemd/system/a.service"));
+        assert_eq!(m.get("b.service").map(|s| s.as_str()), Some(""));
+        let mine = parse_autostart("/home/h/.config/autostart/syncthing.desktop", "[Desktop Entry]\nName=Syncthing\nExec=syncthing\n", "Your login (autostart entry)");
+        assert_eq!(start_kind(&mine), StartKind::App);
+        let shipped = parse_autostart("/etc/xdg/autostart/at-spi-dbus-bus.desktop", "[Desktop Entry]\nName=AT-SPI D-Bus Bus\nExec=x\n", "Every user login (autostart entry)");
+        assert_eq!(start_kind(&shipped), StartKind::System, "shipped with the system, not the person's own");
+        let svc = StartupItem { scope: "Your login (user service)".into(), user_added: true, ..Default::default() };
+        assert_eq!(start_kind(&svc), StartKind::Service);
+        let sys = StartupItem { scope: "Computer start (system service)".into(), user_added: false, ..Default::default() };
+        assert_eq!(start_kind(&sys), StartKind::System);
     }
 
     #[test]

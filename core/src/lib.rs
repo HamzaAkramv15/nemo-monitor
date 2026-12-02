@@ -24,6 +24,7 @@ pub mod recorder;
 pub mod report;
 pub mod state;
 pub mod store;
+pub mod volumes;
 pub mod why;
 
 #[cfg(test)]

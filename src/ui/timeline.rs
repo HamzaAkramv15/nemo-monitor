@@ -115,7 +115,7 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level:
     card(ui, |ui| {
         ui.label(RichText::new(&label).size(15.0).strong());
         if pts.len() < 3 {
-            dim(ui, if env.recording { "Not enough readings in this span yet." } else { "Only the readings since this window opened exist: turn recording on (Settings) to keep a history." });
+            dim(ui, if env.recording { "Not enough readings in this span yet." } else { "Only the readings since this window opened exist: turn on the history switch above to keep it." });
         } else {
             let data = resample(&pts, now - span, now, 240);
             let max = data.iter().cloned().fold(0.0_f32, f32::max).max(1e-3);

@@ -11,6 +11,8 @@ use crate::widgets::*;
 #[derive(Default)]
 pub struct StorageState {
     pub window: usize,
+    /// advanced: also list the virtual mounts (they have no capacity and are hidden by default)
+    pub pseudo: bool,
 }
 
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
@@ -34,7 +36,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         if let Some(d) = c.slow.drives.first() {
             let ok = d.smart.eq_ignore_ascii_case("verified");
             let unknown = d.smart.is_empty() || d.smart.to_lowercase().contains("not supported");
-            let (word, col) = if ok { ("Healthy", c_good()) } else if unknown { ("Not reported", c_warn()) } else { ("Problem reported", c_bad()) };
+            let (word, col) = if ok { ("Healthy", c_good()) } else if unknown { ("Not reported", c_dim()) } else { ("Problem reported", c_bad()) };
             ui.horizontal(|ui| {
                 ui.label(RichText::new(word).size(24.0).strong().color(col));
                 if !d.media_name.is_empty() {
@@ -63,18 +65,20 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         }
         if level == Level::Advanced {
             ui.add_space(4.0);
-            dim(ui, "For wear level, power-on hours and temperature install smartmontools (`brew install smartmontools`) and run `sudo smartctl -a disk0`.");
+            dim(ui, "For wear level, power-on hours and temperature install smartmontools (for example `sudo dnf install smartmontools`) and run `sudo smartctl -a /dev/nvme0n1` (use your drive's device name).");
         }
     });
     ui.add_space(10.0);
 
     // Volumes
-    for d in s.disks.iter().filter(|_| level != Level::Advanced) {
+    // beginner: the person's own drives; technical: and the system's own (boot, EFI); advanced: the table below lists everything that has a capacity
+    let vols = nemo_monitor_core::volumes::visible(&s.disks, level == Level::Intermediate, false);
+    for d in vols.iter().filter(|_| level != Level::Advanced) {
         let used = d.total.saturating_sub(d.avail);
         let pct = used as f32 * 100.0 / d.total.max(1) as f32;
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(if d.name.is_empty() { d.mount.clone() } else { d.name.clone() }).size(17.0).strong());
+                ui.label(RichText::new(if level == Level::Beginner { nemo_monitor_core::volumes::friendly_name(d) } else if d.name.is_empty() { d.mount.clone() } else { d.name.clone() }).size(17.0).strong());
                 if level != Level::Beginner {
                     pill(ui, &d.fs, c_cyan());
                     pill(ui, &d.kind, c_violet());
@@ -142,16 +146,19 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
 
 use crate::icons::Icon;
 
-fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &StorageState) {
+fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
     let s = c.snap;
     card(ui, |ui| {
         section(ui, Icon::Storage, "Volumes");
+        if toggle(ui, &crate::i18n::tr("Also show virtual mounts"), st.pseudo).clicked() {
+            st.pseudo = !st.pseudo;
+        }
         egui::Grid::new("vol_table").num_columns(9).spacing([S4, 5.0]).show(ui, |ui| {
             for h in ["Volume", "Mount", "FS", "Kind", "Total", "Used", "Free", "Used %", "Removable"] {
                 ui.label(RichText::new(h).size(11.0).color(c_dim()).strong());
             }
             ui.end_row();
-            for d in &s.disks {
+            for d in nemo_monitor_core::volumes::visible(&s.disks, true, st.pseudo) {
                 let used = d.total.saturating_sub(d.avail);
                 let pct = used as f32 * 100.0 / d.total.max(1) as f32;
                 ui.label(RichText::new(if d.name.is_empty() { "-" } else { &d.name }).strong());

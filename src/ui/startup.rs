@@ -7,6 +7,8 @@ use eframe::egui::{self, RichText, Ui};
 use super::Ctx;
 use crate::data::StartupItem;
 use crate::knowledge;
+use nemo_monitor_core::linux::{start_kind, StartKind};
+use crate::i18n::tr;
 use crate::level::Level;
 use crate::table::{self, Cell, Col, Row};
 use crate::theme::*;
@@ -15,7 +17,8 @@ use crate::widgets::*;
 #[derive(Default)]
 pub struct StartState {
     search: String,
-    hide_apple: Option<bool>,
+    /// which kind of item is listed: 0 apps, 1 services you added, 2 the system's own, 3 all (None: the level's default)
+    kind: Option<usize>,
     sel: Option<u64>,
     sort: usize,
     desc: bool,
@@ -29,32 +32,26 @@ fn id(it: &StartupItem) -> u64 {
 
 fn when(it: &StartupItem, level: Level) -> &'static str {
     match (it.keep_alive, it.run_at_load) {
-        (true, _) => level.pick("Always on", "Kept alive", "KeepAlive"),
-        (false, true) => level.pick("Starts automatically", "At login/boot", "RunAtLoad"),
-        _ => level.pick("Only when needed", "On demand", "On demand (triggers)"),
+        (true, _) => level.pick("Always on", "Restarted if it stops", "Restart=always"),
+        (false, true) => level.pick("Starts automatically", "At login or boot", "Enabled at login/boot"),
+        _ => level.pick("Only when needed", "On demand", "On demand (socket or timer)"),
     }
 }
 
 /// the part of the computer an item belongs to: on Linux the scope tells (system services, your session, an app's autostart entry)
 fn owner(it: &crate::data::StartupItem) -> &'static str {
     if cfg!(target_os = "linux") {
-        return if it.scope.starts_with("Computer") {
-            "System"
-        } else if it.scope.contains("autostart") {
-            "An app"
-        } else {
-            "Your session"
+        return match start_kind(it) {
+            StartKind::App => "An app of yours",
+            StartKind::Service => "A service you added",
+            StartKind::System => "The system",
         };
     }
     knowledge::vendor(&it.label)
 }
 
 fn is_system(it: &crate::data::StartupItem) -> bool {
-    if cfg!(target_os = "linux") {
-        it.scope.starts_with("Computer") || it.scope.starts_with("Every user")
-    } else {
-        it.label.starts_with("com.apple.")
-    }
+    start_kind(it) == StartKind::System
 }
 
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
@@ -63,31 +60,53 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         ui,
         level,
         "Startup & services",
-        "Some programs start by themselves when you turn on your computer or log in, and then keep running quietly. They can be useful (like cloud sync) or just slow things down. This list shows them, who made them, and whether they are running now.",
-        "The system starts background jobs through 'launchd'. Launch agents run for your login; launch daemons run for the whole computer at boot. Items marked 'kept alive' are restarted if they quit. This view is read-only.",
-        "Parsed from ~/Library/LaunchAgents, /Library/LaunchAgents and /Library/LaunchDaemons (plist keys Label, Program/ProgramArguments, RunAtLoad, KeepAlive, Disabled) joined with `launchctl list` for PID and last exit status. Login Items in System Settings (BTM) and Apple's own /System/Library jobs are not listed.",
+        "Some programs start by themselves when you log in, and keep running quietly. They can be useful (like file sync) or just slow things down. 'Apps' are programs you have set to start with you. 'Services' are background helpers. The computer's own services are hidden here, because they are not yours to manage.",
+        "Apps are autostart entries (~/.config/autostart). Services are systemd units: ones you added (in ~/.config/systemd or /etc/systemd) are listed as yours; the ones shipped with the system are under 'System'. Disable an app by turning its entry off; disable a unit with systemctl.",
+        "Sources: ~/.config/autostart and /etc/xdg/autostart (desktop entries: Name, Exec, Hidden, X-GNOME-Autostart-enabled), `systemctl [--user] list-unit-files --state=enabled`, FragmentPath to tell your units from the system's, and MainPID/ActiveState for what runs now.",
     );
     ui.add_space(8.0);
     if !c.slow.ready {
         dim(ui, "Reading startup items...");
         return;
     }
-    let hide_apple = st.hide_apple.unwrap_or(cfg!(target_os = "macos"));
-    ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search...").desired_width(240.0));
-        if toggle(ui, if cfg!(target_os = "linux") { "Hide system items" } else { "Hide Apple items" }, hide_apple).clicked() {
-            st.hide_apple = Some(!hide_apple);
+    let count = |k: StartKind| c.slow.startup.iter().filter(|i| start_kind(i) == k).count();
+    let (apps, services, system) = (count(StartKind::App), count(StartKind::Service), count(StartKind::System));
+    // beginners see their own apps and the services they added, and nothing of the system's own; the other levels start on everything
+    let default_kind = if level == Level::Beginner { if apps > 0 || services == 0 { 0 } else { 1 } } else { 3 };
+    let mut kind = st.kind.unwrap_or(default_kind);
+    if level == Level::Beginner && kind >= 2 {
+        kind = default_kind;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text(tr("Search...")).desired_width(200.0));
+        let mut labels: Vec<String> = vec![format!("{} ({})", tr("Apps"), apps), format!("{} ({})", tr("Services you added"), services)];
+        if level != Level::Beginner {
+            labels.push(format!("{} ({})", tr("System"), system));
+            labels.push(format!("{} ({})", tr("All"), apps + services + system));
         }
-        dim(ui, format!("{} items installed", c.slow.startup.len()));
+        let refs: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
+        if let Some(i) = chips(ui, &refs, kind, c_accent()) {
+            st.kind = Some(i);
+            kind = i;
+        }
     });
+    if level == Level::Beginner {
+        dim(ui, crate::i18n::trf("{} of the computer's own services are not shown. Switch to Technical to see them.", &[&system.to_string()]));
+    }
     let q = st.search.to_lowercase();
     let mut items: Vec<&StartupItem> = c
         .slow
         .startup
         .iter()
-        .filter(|i| !(hide_apple && is_system(i)))
+        .filter(|i| match kind { 0 => start_kind(i) == StartKind::App, 1 => start_kind(i) == StartKind::Service, 2 => start_kind(i) == StartKind::System, _ => true })
         .filter(|i| q.is_empty() || i.label.to_lowercase().contains(&q) || i.program.to_lowercase().contains(&q))
         .collect();
+    if items.is_empty() {
+        card(ui, |ui| {
+            ui.add(egui::Label::new(tr(match kind { 0 => "No apps are set to start with your login. Nothing to turn off here.", 1 => "You have not added any background services of your own.", _ => "Nothing matches." })).wrap());
+        });
+        return;
+    }
     items.sort_by(|a, b| {
         let o = match st.sort {
             1 => owner(a).cmp(owner(b)),
@@ -101,20 +120,20 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
 
     let col = |title: &'static str, width: f32, right: bool, help: &'static str| Col { title, width, right, help };
     let mut cols = vec![
-        col("Name", 0.0, false, "The job's label."),
-        col("Made by", 140.0, false, "Guessed from the label."),
-        col("Running now", 100.0, false, "Whether launchd currently has a process for it."),
+        col("Name", 0.0, false, "The name of the app or service."),
+        col("Kind", 150.0, false, "An app you set to start, a service you added, or the system's own."),
+        col("Running now", 100.0, false, "Whether it is running right now."),
     ];
     match level {
         Level::Beginner => {}
         Level::Intermediate => cols.push(col("Starts", 140.0, false, "When the system starts it.")),
         Level::Advanced => {
-            cols.push(col("Scope", 96.0, false, "Where the plist lives."));
-            cols.push(col("Load", 46.0, false, "RunAtLoad: started automatically at login/boot."));
-            cols.push(col("Keep", 46.0, false, "KeepAlive: restarted when it exits."));
+            cols.push(col("Scope", 96.0, false, "Whose it is: your login or the whole computer."));
+            cols.push(col("Load", 46.0, false, "Starts by itself at login or boot."));
+            cols.push(col("Keep", 46.0, false, "Restarted when it exits."));
             cols.push(col("CPU %", 58.0, true, "Live CPU of its process."));
             cols.push(col("RSS", 70.0, true, "Live resident memory of its process."));
-            cols.push(col("Exit", 44.0, true, "Last exit status reported by launchctl."));
+            cols.push(col("Exit", 44.0, true, "Its last exit status (0 means it ended normally)."));
         }
     }
     let proc_of = |pid: Option<u32>| pid.and_then(|p| c.snap.procs.iter().find(|x| x.pid == p));
@@ -146,7 +165,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         })
         .collect();
     let avail = ui.available_size();
-    if level == Level::Advanced {
+    if level == Level::Advanced && avail.x >= 760.0 {
         // Dense table on top, inspector below (same pattern as Processes).
         let dh = 270.0_f32.min(avail.y * 0.42);
         let th = (avail.y - dh - S3).max(200.0);
@@ -159,82 +178,95 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         }
         ui.add_space(S2);
         let sel = st.sel;
-        egui::ScrollArea::vertical().id_salt("start_detail_adv").max_height(dh).auto_shrink([false, false]).show(ui, |ui| {
-            card(ui, |ui| detail(ui, level, sel, &items));
-        });
+        card(ui, |ui| detail(ui, level, sel, &items));
         return;
     }
-    let dw = 400.0_f32.min(avail.x * 0.42);
-    let tw = avail.x - dw - 12.0;
-    let h = avail.y.max(320.0);
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(tw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_width(tw);
-            let out = table::table(ui, &cols, &rows, st.sel, (st.sort, st.desc), h - 36.0);
-            if let Some(cix) = out.sort_col {
-                if st.sort == cix { st.desc = !st.desc } else { st.sort = cix; st.desc = false }
-            }
-            if let Some(i) = out.clicked {
-                st.sel = Some(i);
-            }
-        });
-        ui.allocate_ui_with_layout(egui::vec2(dw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_width(dw);
-            let sel = st.sel;
-            egui::ScrollArea::vertical().id_salt("start_detail").auto_shrink([false, false]).show(ui, |ui| {
-                card(ui, |ui| detail(ui, level, sel, &items));
-            });
-        });
-    });
+    let sel0 = st.sel;
+    let (sort, desc) = (st.sort, st.desc);
+    let mut clicked: Option<u64> = None;
+    let mut sort_col: Option<usize> = None;
+    split(
+        ui,
+        380.0,
+        300.0,
+        |ui, _w, h| {
+            let out = table::table(ui, &cols, &rows, sel0, (sort, desc), (h - 36.0).max(220.0));
+            sort_col = out.sort_col;
+            clicked = out.clicked;
+        },
+        |ui, _w| {
+            card(ui, |ui| detail(ui, level, sel0, &items));
+        },
+    );
+    if let Some(cix) = sort_col {
+        if st.sort == cix { st.desc = !st.desc } else { st.sort = cix; st.desc = false }
+    }
+    if let Some(i) = clicked {
+        st.sel = Some(i);
+    }
 }
 
 fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
-        let Some(it) = sel.and_then(|s| items.iter().find(|i| id(i) == s)) else {
-            title(ui, "Select an item");
-            dim(ui, "Pick a row to see what it does and how to turn it off.");
-            return;
-        };
-        let vendor = owner(it);
-        let is_sys = vendor == "Apple" || vendor == "System";
-        ui.label(RichText::new(&it.label).size(18.0).strong());
+    let Some(it) = sel.and_then(|s| items.iter().find(|i| id(i) == s)) else {
+        title(ui, &tr("Select an item"));
+        dim(ui, tr("Pick a row to see what it does and how to turn it off."));
+        return;
+    };
+    let kind = start_kind(it);
+    let is_sys = kind == StartKind::System;
+    ui.label(RichText::new(&it.label).size(18.0).strong());
+    ui.horizontal_wrapped(|ui| {
+        pill(ui, &tr(owner(it)), if is_sys { c_violet() } else { c_accent() });
+        pill(ui, &tr(if it.running_pid.is_some() { "Running" } else { "Not running" }), if it.running_pid.is_some() { c_good() } else { c_dim() });
+        if it.disabled {
+            pill(ui, &tr("Switched off"), c_dim());
+        }
+    });
+    ui.add_space(6.0);
+    let what = match kind {
+        StartKind::App => "A program you have set to start when you log in.",
+        StartKind::Service => "A background helper you (or an administrator) added.",
+        StartKind::System => "A background job that belongs to the computer itself.",
+    };
+    explain(
+        ui,
+        level,
+        &format!("{} It {}.", what, if it.keep_alive { "is meant to stay running all the time" } else if it.run_at_load { "starts by itself when you log in or start the computer" } else { "only starts when something asks for it" }),
+        &format!("{} {}. Scope: {}.", what, match (it.keep_alive, it.run_at_load) { (true, _) => "It is restarted automatically if it exits", (_, true) => "It is enabled at login or boot", _ => "It is started on demand" }, it.scope),
+        &format!("{} Defined in {}. Enabled at start: {}, restart on exit: {}, switched off: {}. Last exit status: {}.", what, it.path, it.run_at_load, it.keep_alive, it.disabled, it.last_exit.map(|e| e.to_string()).unwrap_or("n/a".into())),
+    );
+    ui.add_space(8.0);
+    ui.separator();
+    small_caps(ui, "Details");
+    kv(ui, "Runs for", &it.scope);
+    if !it.program.is_empty() {
+        ui.label(RichText::new("Program").color(c_dim()));
+        ui.add(egui::Label::new(RichText::new(&it.program).monospace().size(12.0)).wrap());
+    }
+    if level != Level::Beginner {
+        ui.label(RichText::new("Defined in").color(c_dim()));
+        ui.add(egui::Label::new(RichText::new(&it.path).monospace().size(12.0)).wrap());
+    }
+    if level == Level::Advanced {
+        if let Some(e) = it.last_exit {
+            kv(ui, "Last exit status", &e.to_string());
+        }
+    }
+    ui.add_space(8.0);
+    ui.separator();
+    small_caps(ui, "Do I need it?");
+    let off_cmd = if it.scope.contains("autostart") { format!("remove or edit {}", it.path) } else if it.scope.starts_with("Your") { format!("systemctl --user disable --now {}", it.label) } else { format!("sudo systemctl disable --now {}", it.label) };
+    ui.add(egui::Label::new(tr(level.pick(
+        if is_sys { "Yes: it is part of the system. Leave it alone." } else { "Only if you still use the program it belongs to. If you no longer use it, you can stop it from starting (see below)." },
+        if is_sys { "It ships with the system: leave it enabled unless you know why you would not." } else { "Safe to switch off if you no longer use the program it belongs to." },
+        if is_sys { "System unit: changing it can break features that depend on it (check `systemctl list-dependencies --reverse`)." } else { "Check what depends on it first (`systemctl list-dependencies --reverse`), then switch it off." },
+    ))).wrap());
+    if !is_sys && level != Level::Beginner {
         ui.horizontal_wrapped(|ui| {
-            pill(ui, vendor, if is_sys { c_violet() } else { c_accent() });
-            pill(ui, if it.running_pid.is_some() { "Running" } else { "Not running" }, if it.running_pid.is_some() { c_good() } else { c_dim() });
-            if it.disabled {
-                pill(ui, "Disabled", c_warn());
+            ui.label(mono(off_cmd.clone()));
+            if small_btn(ui, tr("Copy")).clicked() {
+                ui.ctx().copy_text(off_cmd.clone());
             }
         });
-        ui.add_space(6.0);
-        explain(
-            ui,
-            level,
-            &format!("This is a small background program from {}. It {}.", vendor, if it.keep_alive { "is meant to stay running all the time" } else if it.run_at_load { "starts by itself when you log in or start the computer" } else { "only starts when something asks for it" }),
-            &format!("A launchd job ({}). {}. Scope: {}.", vendor, match (it.keep_alive, it.run_at_load) { (true, _) => "It is restarted automatically if it exits", (_, true) => "It runs once at load", _ => "It is started on demand" }, it.scope),
-            &format!("launchd plist at {}. RunAtLoad={}, KeepAlive={}, Disabled={}. Last exit status: {}.", it.path, it.run_at_load, it.keep_alive, it.disabled, it.last_exit.map(|e| e.to_string()).unwrap_or("n/a".into())),
-        );
-        ui.add_space(8.0);
-        ui.separator();
-        small_caps(ui, "Details");
-        kv(ui, "Runs for", &it.scope);
-        if !it.program.is_empty() {
-            ui.label(RichText::new("Program").color(c_dim()));
-            ui.add(egui::Label::new(RichText::new(&it.program).monospace().size(12.0)).wrap());
-        }
-        if level != Level::Beginner {
-            ui.label(RichText::new("Defined in").color(c_dim()));
-            ui.add(egui::Label::new(RichText::new(&it.path).monospace().size(12.0)).wrap());
-        }
-        if level == Level::Advanced {
-            if let Some(e) = it.last_exit {
-                kv(ui, "Last exit status", &e.to_string());
-            }
-        }
-        ui.add_space(8.0);
-        ui.separator();
-        small_caps(ui, "Do I need it?");
-        ui.add(egui::Label::new(level.pick(
-            if is_sys { "Yes - it is part of the system. Leave it alone." } else { "Only if you still use the software that installed it. If you no longer use that app, you can remove the app and its helper goes with it." },
-            if is_sys { "Apple's own item: leave it enabled." } else { "Third-party: safe to disable if you no longer use the owning app. Uninstall the app, or turn the item off in System Settings > General > Login Items & Extensions." },
-            if is_sys { "System item; modifying it can break features and SIP-protected paths." } else { "Disable with `launchctl bootout gui/$UID <path>` or remove the plist; verify ownership first (`pkgutil --file-info`)." },
-        )).wrap());
+    }
 }
