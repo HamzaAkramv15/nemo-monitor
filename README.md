@@ -1,79 +1,98 @@
 # Nemo Monitor
 
-**A system monitor that explains itself, in the look of the Nemo desktop.** A fork of [TaskLens](https://github.com/ahmedido8090-art/TaskLens) (an Operating Systems course project by Ahmed and friends), reworked for Linux and for Nemo: it reads the palette, the light or dark choice and the corner style from your Nemo style files, uses Noto Sans and the Tiny5 pixel face, and takes its data from `/proc`, `/sys`, `ss`, `lsblk`, `systemctl`, `coredumpctl` and the journal instead of the macOS tools.
+**A system monitor for Linux that explains what it shows**, in the look of the [Nemo desktop](https://github.com/HamzaAkramv15/nemo).
 
-**Health** (new page, first in the sidebar after Overview): how the Nemo desktop is doing, as the desktop says it. The monitor does not judge anything itself: it
-runs `nemo-shell health --json`, `doctor --json` and `resilience --json` (the schema is in the Nemo repository, `docs/HEALTH-JSON.md`) in a thread and shows
-the findings (what, why, what to do, copy the command, hide for a day), the checks of `nemo doctor` as lists, how the shell has been holding up (exits,
-panics, safe mode, settings snapshots with a guarded "go back") and a button that makes the problem report. An older Nemo that does not know the JSON is
-told apart from a damaged answer; "could not check" is never shown as "fine". The Overview carries the same sentence on top.
+It answers the questions people actually have: *Is my computer okay? What is using it? Why is it slow? What happened last night?* A beginner gets plain words and what to do; someone technical gets real units and terms; an expert gets raw counters, identifiers and the file each number was read from. The three views are one key press apart (`1` `2` `3`).
 
-What changed from upstream:
-- the palette, corners and fonts follow `~/.config/nemo/style.json` (no hard-coded colours)
-- Linux readings: memory (`/proc/meminfo`, `/proc/vmstat`), speed cap (cpufreq), battery wear, drive (`lsblk`, SMART when allowed), connections (`ss`), startup (autostart entries and systemd services), crashes (`coredumpctl`, kernel out-of-memory kills), last shutdown (journal)
-- Cleanup follows the freedesktop Trash (with `.trashinfo`, so files can be put back) and never offers keys or settings folders
-- background recording is a systemd user service
-- the wording says "computer", not "Mac"
-- macOS code paths are kept as upstream wrote them but are not tested here
+![Overview, beginner view](docs/screenshots/overview-beginner.png)
 
-Credit and licence: the upstream repository carries no licence file, so the original code stays the property of its authors; this fork is published with their knowledge. The bundled fonts are Noto Sans (SIL OFL, see `assets/OFL-notosans.txt`) and Tiny5 (SIL OFL).
+> The pictures in this README are taken with a demo mode (`NEMO_MONITOR_DEMO=1`) that replaces the names of programs that are not part of the system with common application names, so they do not show what was running on the machine they were taken on. Everything else (hardware, sensors, memory, drives) is real.
 
-Build: `cargo build --release`, run `target/release/nemo-monitor`. Tests: `cargo test`.
+## What it does
 
----
+**Overview.** A verdict you can trust, the four resource tiles (speed, memory, storage, internet), a "Why?" on each, and the busiest programs, each one a link to it in Processes. The verdict names the findings that cause it; it never calls a computer unhealthy because Linux is using its memory well (see *Memory* below).
 
-Original README of TaskLens follows.
+**Processes.** Every program, grouped by application or one by one (the selection is kept when you switch). Search, sort, and filter by what a process *is*: an app, part of the system, a background service, an app helper, a command-line program, or unknown. The class comes from evidence, strongest first, and says how sure it is (confirmed or inferred): the kernel, the systemd control group the process lives in, a known-program table, and only then where its file is. An executable in `/usr/bin` is not an application because of that; a command run in a terminal is not an application because it lives in the terminal's group. The inspector shows the evidence, the unit, the package that owns the file (asked of `rpm`, `dpkg` or `pacman`, on demand), lineage, resources over time, command line and sockets, and the real memory of an application (proportional set size, so shared libraries are not counted once per process). Actions: end, pause, resume, lower priority, force end. A policy refuses PID 1, this monitor, the session's critical components and other users' processes, and a disabled button says why.
 
-# TaskLens
+![Processes](docs/screenshots/processes.png)
 
-**A task manager that explains itself.** TaskLens is a native desktop system monitor written in Rust (egui). It shows processes, CPU, memory, storage, network, startup services and crash history, and explains every number at three levels:
+**Performance.** Six tabs in one place: Processor (per-core load), Memory, Graphics, Storage, Network, Power & heat.
+- *Memory* shows used, reclaimable cache and empty, and says that cache is not lost memory. "Is memory a problem" is one shared definition: programs waiting for memory (the kernel's pressure numbers), sustained swap traffic, or almost nothing left to start things with. Swap that is merely occupied counts for nothing.
+- *Graphics* lists every graphics device by name, tells the chip inside the processor from a separate card, and shows load, video memory, clock, temperature and power where the driver gives them. A sleeping card is never woken to be read; a card switched off by a hybrid laptop's firmware is a normal state said in words. Intel load is estimated from the engine's idle residency and labelled as an estimate.
+- *Power & heat* reads the battery (draw, wear, cycles, time left), temperatures, fans, heat-slowdown counters and, when allowed, the processor's own power. A reading the system only gives to an administrator says so and shows the command.
 
-| View | For | Shows |
-|------|-----|-------|
-| **Beginner** | No OS background | Plain words, verdicts and numbered steps to fix problems |
-| **Technical** | Students / power users | Real metrics with units, tables and charts |
-| **Advanced** | Engineers | Raw counters, statistics, process inspector, the command or call behind each number |
+![Graphics on a hybrid-graphics laptop](docs/screenshots/graphics.png)
 
-Press **1 / 2 / 3** to switch levels.
+**Startup & Services.** What starts by itself, sorted into apps of yours, services you added and the system's own (beginners see the first two). Each item says why it starts. Your own autostart entries and user services can be turned off and on from here, after a confirm that states exactly what will happen; the system's services are never touched.
 
-> Operating Systems course project (SET213, Dr. Fatma Sakr), Egyptian Chinese University, 2026/2027.
+**History.** One switch decides whether a history is kept (off by default, local only). Charts show a reading over time with its lowest, average and highest, and the programs that were busiest at the highest point. Events (crashes, memory kills, heat slowdowns, findings) sit on the same axis. An optional systemd user service keeps recording while the window is closed.
 
-![Diagnostics in Beginner view](docs/images/fig01-diagnostics-beginner.png)
+**Check-up.** The computer's checks, the Nemo desktop's own findings (with the doctor's rows under each), and the readings with where each comes from. "Show me in …" takes a finding to the page that explains it.
 
-## Project deliverables
-- **Demo video:** [docs/TaskLens-Demo.mp4](docs/TaskLens-Demo.mp4)
-- **Report:** [docs/TaskLens-Report.pdf](docs/TaskLens-Report.pdf) ([.docx](docs/TaskLens-Report.docx))
-- **Presentation:** [docs/TaskLens-Presentation.pptx](docs/TaskLens-Presentation.pptx)
+**Find out why.** Eight investigations (slow, hot, battery, memory, disk, start-up, network, crashes). Each answer shows what was found, the measurements, the likely causes, what was ruled out, what to do, how sure it is and what it cannot see. "Nothing found" and "cannot tell" are answers.
 
-## Features
-- **Tabs:** Overview, Processes, Performance, Startup & Services, Storage, Network, Cleanup, History, Diagnostics
-- **"Why is my Mac slow?"**: one button that correlates heat, CPU, memory, disk and queueing into a single verdict, with evidence and a list of what was ruled out
-- **Cleanup**: largest files, caches, old files and exact duplicates (size → partial hash → full 128-bit hash, hard links excluded). It only moves files to the Trash and never deletes permanently.
-- **History**: per-minute samples (with an optional background recorder), slow moments, and crash, Jetsam and kernel-panic reports explained in plain language
-- **Diagnostics**: 16 checks, a health score, adjustable thresholds and evidence with sources
-- **Reports**: a printable HTML report and a plain-text summary, worded for the current level
-- **Glossary**: click any matching label for an explanation at your level
+![The "Why is my computer slow?" investigation](docs/screenshots/investigation.png)
 
-## OS concepts covered
-Processes and scheduling, threads and signals, virtual memory and paging, file systems (inodes, hard links, APFS), I/O and power management, sockets and networking, launchd daemons and agents, protection and least privilege, and fault handling.
+**This computer.** Machine, processor, memory, drives, battery, graphics, screens, sound and USB, without serial numbers. Settings: how long to keep the history, and a host for the network test.
 
-## Build and run
-Requires [Rust](https://rustup.rs). macOS is the tested platform. The Windows and Linux code paths compile but are untested.
+## The three views
+
+| | Beginner | Technical | Advanced |
+|---|---|---|---|
+| Overview | verdict, four tiles | adds sparklines, load, heat and power | adds every reading with its id and source |
+| Processes | apps, bars against the busiest, plain words | adds Kind, filters, units | adds PID, parent, threads, nice, virtual memory, lifetime I/O |
+| Memory | one sentence about cache | used / cache / empty | counters and pressure |
+
+![Overview, advanced view](docs/screenshots/overview-advanced.png)
+
+Light and dark follow your Nemo style files, and the window works from about 560 px wide (the sidebar turns into icons).
+
+| | |
+|---|---|
+| ![Light theme](docs/screenshots/overview-light.png) | ![Russian](docs/screenshots/overview-ru.png) |
+
+## Languages
+
+English, Russian and Brazilian Portuguese, on the language the desktop is set to (the same choice every Nemo program uses). The tables are `src/i18n_ru.rs` and `src/i18n_pt_br.rs`. `NEMO_MONITOR_TOUR=out.txt NEMO_MONITOR_LANG=ru nemo-monitor` visits every page at every level and writes the labels that had no translation.
+
+## Keys
+
+`1` `2` `3` choose the view · `Alt+1` … `Alt+7` open the seven sections · `Alt+,` settings
+
+## Install
 
 ```sh
-cargo run --release     # start TaskLens
-cargo test --release    # 8 unit tests: safe-trash rules, duplicates, crash parsing, analysis engine
+./install.sh            # builds with cargo and installs ~/.local/bin/nemo-monitor and the launcher entry
+./install.sh --uninstall
 ```
 
-Background recorder: `task_lens --collect`. It is installed as a LaunchAgent only if you opt in on the History tab.
+Requires Rust to build. At run time it uses `/proc`, `/sys`, `ss`, `systemctl`, `coredumpctl` and the journal; `nvidia-smi` for an NVIDIA card that is awake; `smartctl` (optional) for drive health. Nothing needs root; what would, says so.
 
-Dev aids: `TASKLENS_TAB=cleanup TASKLENS_LEVEL=advanced`, `TASKLENS_SHOT=/path.png` (+ `TASKLENS_SHOT_DELAY=secs`), `TASKLENS_AUTOSCAN=1`, `TASKLENS_WHY=1`, `TASKLENS_REPORT=1 TASKLENS_REPORT_PATH=/path.html`.
+## How it stays light
 
-## Team
-| Name | Student ID |
-|------|-----------|
-| Ahmed Adel | 192400630 |
-| Hamza Akram | 192400601 |
-| Saeed Mohamed | 192400604 |
-| Jehan Ahmed | 192400193 |
-| Mahmoud Sherif | 192400620 |
+The window reads its numbers every few seconds and does no work for pages you are not on. The recorder's pass over the real machine is tested to stay under 25 ms (`core/src/recorder.rs`, test `cost`), and the background recorder passes once a minute. Per-process classification reads one file per new process and is remembered for as long as the process lives.
+
+## Honest limits
+
+- Linux does not report network speed per application or energy per process without privileges. This is said once on the page, not worked around.
+- A drive's health (S.M.A.R.T.), the processor's own power and the memory modules' type and speed need an administrator. The page says so and shows the command to run yourself.
+- Intel graphics load is an estimate from idle residency; AMD and NVIDIA numbers come from the driver and `nvidia-smi`.
+- The process class is inferred, and marked with a `?`, when the system gives no stronger evidence; where nothing is known it says Unknown.
+- Developed and tested on Fedora with an Intel laptop and a hybrid-graphics machine whose dedicated card is switched off by the firmware. AMD and an awake NVIDIA card are covered by tests on fake sysfs trees, not by hardware.
+
+## Development
+
+```sh
+cargo test --release --workspace      # the tests (core and window)
+cargo build --release
+```
+
+- `core/` is the data and logic with no UI: collectors read files through a root so tests can use fake trees, a SQLite history, the shared memory interpretation, the investigations, the process classifier.
+- `src/` is the egui window. `px/` is an experiment drawing the same core with `nemo-px` (not used by the launcher).
+- **Driving the real window:** `NEMO_MONITOR_SCRIPT=steps.txt NEMO_MONITOR_SHOTS=dir` runs a script of `click TEXT`, `key Alt+3`, `level 2`, `select NAME`, `has TEXT`, `shot NAME`… with genuine pointer and key events, and saves pictures. The process actions, the recording switch, the navigation and every page were checked this way.
+- Other switches: `NEMO_MONITOR_TAB=`, `NEMO_MONITOR_LEVEL=`, `NEMO_MONITOR_LANG=`, `NEMO_MONITOR_THEME=light|dark`, `NEMO_MONITOR_SIZE=WxH`.
+- Docs: [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) (what the first audit found and what was done), [`docs/PHASE2.md`](docs/PHASE2.md) (what was recovered, added and what is still open), [`docs/AUDIT.md`](docs/AUDIT.md) (the first audit of the fork).
+
+## Credit and licence
+
+A fork of [TaskLens](https://github.com/ahmedido8090-art/TaskLens), an Operating Systems course project by Ahmed and friends (its original README is kept in [`docs/UPSTREAM-README.md`](docs/UPSTREAM-README.md)). The upstream repository carries no licence file, so the original code stays the property of its authors; this fork is published with their knowledge. The bundled fonts are Noto Sans (SIL OFL, `assets/OFL-notosans.txt`) and Tiny5 (SIL OFL).
