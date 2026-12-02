@@ -350,15 +350,26 @@ mod tests {
         std::fs::write(&fake, "#!/bin/sh\nsleep 5\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // another test thread may fork while the script is being written, which makes exec fail once with "Text file busy": try again
+        let run = |args: &[&str], t: Duration| {
+            for _ in 0..20 {
+                let r = run_exe(&fake, args, t);
+                if !matches!(&r, Err(Problem::Failed(m)) if m.to_lowercase().contains("busy")) {
+                    return r;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            run_exe(&fake, args, t)
+        };
         let t0 = Instant::now();
-        let r = run_exe(&fake, &["health", "--json"], Duration::from_millis(300));
+        let r = run(&["health", "--json"], Duration::from_millis(300));
         assert!(matches!(&r, Err(Problem::Failed(m)) if m.contains("no answer")), "{r:?}");
         assert!(t0.elapsed() < Duration::from_secs(3), "stopped at the timeout, not after the sleep");
         std::fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
-        assert!(matches!(run_exe(&fake, &["health", "--json"], Duration::from_secs(2)), Err(Problem::Failed(m)) if m.contains("nothing")));
+        assert!(matches!(run(&["health", "--json"], Duration::from_secs(2)), Err(Problem::Failed(m)) if m.contains("nothing")));
         // a non-zero exit with output is fine: health and doctor exit 1 when they have something to say
         std::fs::write(&fake, "#!/bin/sh\necho '{\"schema\":1,\"at\":1,\"findings\":[]}'\nexit 1\n").unwrap();
-        assert!(run_exe(&fake, &["health", "--json"], Duration::from_secs(2)).and_then(|x| parse_health(&x)).is_ok());
+        assert!(run(&["health", "--json"], Duration::from_secs(2)).and_then(|x| parse_health(&x)).is_ok());
         assert!(matches!(run_exe(&d.join("absent"), &[], Duration::from_secs(1)), Err(Problem::Failed(_))), "a program that is not there is a failure with a reason");
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -417,7 +417,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.b = if active.is_empty() { "Your computer doesn't seem to be connected to Wi-Fi or a cable right now.".into() } else { "You are connected to a network.".into() };
     c.i = format!("{} active interface(s): {}.", active.len(), active.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", "));
     c.a = format!("Interfaces with addresses: {}. Excludes loopback. Traffic now: rx {} tx {}.", active.iter().map(|n| format!("{} {}", n.name, n.ips.first().cloned().unwrap_or_default())).collect::<Vec<_>>().join("; "), rate(s.net_rx_bps), rate(s.net_tx_bps));
-    c.steps = if active.is_empty() { vec!["Click the Wi-Fi icon in the menu bar and join a network.".into()] } else { vec![] };
+    c.steps = if active.is_empty() { vec!["Open the network menu in the bar and join a network.".into()] } else { vec![] };
     c.tab = if active.is_empty() { Some(Tab::Network) } else { None };
     c = c.ev("Active interfaces", active.len().to_string(), ">= 1", "getifaddrs");
     c.measured = format!("{} active", active.len());
