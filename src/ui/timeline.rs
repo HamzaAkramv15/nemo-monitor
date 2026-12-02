@@ -150,10 +150,10 @@ mod tests {
     fn resampling_averages_each_step_and_repeats_across_gaps() {
         let pts = [p(100, 1.0), p(150, 3.0), p(900, 10.0)];
         let r = resample(&pts, 0, 1000, 10);
-        assert_eq!(r.len(), 10);
-        assert_eq!(r[1], 2.0, "the average of the two points in step 1");
-        assert_eq!(r[2], 2.0, "a gap repeats the one before");
-        assert_eq!(r[9], 10.0);
+        assert_eq!(r.len(), 9, "step 0 has no reading yet and is dropped");
+        assert_eq!(r[0], 2.0, "the average of the two points in step 1");
+        assert_eq!(r[1], 2.0, "a gap repeats the one before");
+        assert_eq!(r[8], 10.0);
     }
 
     #[test]
