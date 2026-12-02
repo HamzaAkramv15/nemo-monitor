@@ -83,6 +83,49 @@ pub fn collect(fs: &Fs) -> Vec<Fact> {
         let name = t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|x| x.trim_matches('"').to_string());
         v.push(Fact { section: "System", key: "Operating system".into(), value: name, source: "etc/os-release".into(), state: State::Ok });
     }
+    // memory: what the kernel counts, and the part (type, speed, modules) that only an administrator may read
+    if let Ok(t) = fs.read("proc/meminfo") {
+        let kb = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).and_then(|r| r.trim().trim_end_matches("kB").trim().parse::<f64>().ok());
+        if let Some(m) = kb("MemTotal:") {
+            v.push(Fact { section: "Memory", key: "Usable by programs".into(), value: Some(crate::metric::bytes(m * 1024.0)), source: "proc/meminfo".into(), state: State::Ok });
+        }
+        if let Some(sw) = kb("SwapTotal:") {
+            v.push(Fact { section: "Memory", key: "Swap".into(), value: Some(if sw > 0.0 { crate::metric::bytes(sw * 1024.0) } else { "none".into() }), source: "proc/meminfo".into(), state: State::Ok });
+        }
+    }
+    if fs.exists("sys/block/zram0") {
+        if let Ok(sz) = fs.num("sys/block/zram0/disksize") {
+            v.push(Fact { section: "Memory", key: "Compressed swap in memory (zram)".into(), value: Some(crate::metric::bytes(sz)), source: "sys/block/zram0/disksize".into(), state: State::Ok });
+        }
+    }
+    v.push(Fact { section: "Memory", key: "Type, speed and modules".into(), value: None, source: "dmidecode".into(), state: State::Denied { why: "the firmware's memory table is readable by an administrator only".into(), fix: "sudo dmidecode -t memory".into() } });
+    // storage devices: the model, the size, and what kind of drive it is
+    let mut disks = fs.list("sys/block");
+    disks.sort();
+    for d in disks.into_iter().filter(|d| !(d.starts_with("loop") || d.starts_with("zram") || d.starts_with("ram") || d.starts_with("dm-") || d.starts_with("sr") || d.starts_with("md"))) {
+        let base = format!("sys/block/{d}");
+        let model = fs.read(&format!("{base}/device/model")).unwrap_or_default();
+        let sectors = fs.num(&format!("{base}/size")).unwrap_or(0.0);
+        let rotational = fs.read(&format!("{base}/queue/rotational")).map(|r| r == "1").unwrap_or(false);
+        let kind = if d.starts_with("nvme") { "NVMe SSD" } else if rotational { "hard disk" } else { "SSD" };
+        let removable = fs.read(&format!("{base}/removable")).map(|r| r == "1").unwrap_or(false);
+        let size = if sectors > 0.0 { crate::metric::bytes(sectors * 512.0) } else { "size unknown".into() };
+        v.push(Fact { section: "Storage", key: d.clone(), value: Some(format!("{}{} · {kind} · {size}{}", if model.is_empty() { String::new() } else { model.trim().to_string() }, if model.is_empty() { "" } else { "" }, if removable { " · removable" } else { "" }).trim_start_matches(" · ").to_string()), source: base, state: State::Ok });
+    }
+    // the battery: what it is (never its serial number)
+    for b in fs.list("sys/class/power_supply").into_iter().filter(|b| b.starts_with("BAT")) {
+        let base = format!("sys/class/power_supply/{b}");
+        for (k, f) in [("Maker", "manufacturer"), ("Model", "model_name"), ("Technology", "technology")] {
+            if let Ok(x) = fs.read(&format!("{base}/{f}")) {
+                if !x.trim().is_empty() {
+                    v.push(Fact { section: "Battery", key: k.into(), value: Some(x.trim().to_string()), source: format!("{base}/{f}"), state: State::Ok });
+                }
+            }
+        }
+        if let Ok(uwh) = fs.num(&format!("{base}/energy_full_design")) {
+            v.push(Fact { section: "Battery", key: "Capacity when new".into(), value: Some(format!("{:.1} Wh", uwh / 1_000_000.0)), source: format!("{base}/energy_full_design"), state: State::Ok });
+        }
+    }
     // graphics, by pci.ids names when the file is there
     let ids = fs.read("usr/share/hwdata/pci.ids").or_else(|_| fs.read("usr/share/misc/pci.ids")).unwrap_or_default();
     for g in super::gpu::scan(fs) {
@@ -127,6 +170,39 @@ pub fn collect(fs: &Fs) -> Vec<Fact> {
 mod tests {
     use super::*;
     use crate::collect::tree;
+
+    #[test]
+    fn memory_storage_and_battery_are_described_without_serial_numbers() {
+        let fs = tree(
+            "hw5",
+            &[
+                ("proc/meminfo", "MemTotal:       16000000 kB\nSwapTotal:       8000000 kB\n"),
+                ("sys/block/nvme0n1/device/model", "SAMSUNG MZVL21T0HCLR   \n"),
+                ("sys/block/nvme0n1/size", "2000409264\n"),
+                ("sys/block/nvme0n1/queue/rotational", "0\n"),
+                ("sys/block/sda/device/model", "WDC WD10\n"),
+                ("sys/block/sda/size", "1953525168\n"),
+                ("sys/block/sda/queue/rotational", "1\n"),
+                ("sys/block/sda/removable", "1\n"),
+                ("sys/block/loop0/size", "1\n"),
+                ("sys/class/power_supply/BAT0/manufacturer", "ASUSTeK\n"),
+                ("sys/class/power_supply/BAT0/model_name", "A32-K55\n"),
+                ("sys/class/power_supply/BAT0/serial_number", "SECRET123\n"),
+                ("sys/class/power_supply/BAT0/energy_full_design", "56000000\n"),
+            ],
+        );
+        let f = collect(&fs);
+        let get = |sec: &str, key: &str| f.iter().find(|x| x.section == sec && x.key == key).and_then(|x| x.value.clone());
+        assert!(get("Memory", "Usable by programs").unwrap().starts_with("15"), "{:?}", get("Memory", "Usable by programs"));
+        assert!(f.iter().any(|x| x.section == "Memory" && matches!(x.state, State::Denied { .. })), "the part only an administrator can read is said to need that, with the command");
+        assert!(get("Storage", "nvme0n1").unwrap().starts_with("SAMSUNG MZVL21T0HCLR") && get("Storage", "nvme0n1").unwrap().contains("NVMe SSD"));
+        let sda = get("Storage", "sda").unwrap();
+        assert!(sda.contains("hard disk") && sda.contains("removable"), "{sda}");
+        assert!(get("Storage", "loop0").is_none(), "loop devices are not drives");
+        assert_eq!(get("Battery", "Model").as_deref(), Some("A32-K55"));
+        assert_eq!(get("Battery", "Capacity when new").as_deref(), Some("56.0 Wh"));
+        assert!(!f.iter().any(|x| x.value.as_deref().is_some_and(|v| v.contains("SECRET123"))), "a serial number is never read");
+    }
 
     fn edid(maker: [u8; 2], name: &str) -> Vec<u8> {
         let mut b = vec![0u8; 128];
