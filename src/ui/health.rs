@@ -169,7 +169,8 @@ fn copy_btn(ui: &mut Ui, text: &str) {
     }
 }
 
-pub fn show(ui: &mut Ui, s: &mut HealthState) {
+pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
+    use crate::level::Level;
     let ctx = ui.ctx().clone();
     let (worst, line) = headline(s.got.as_ref(), s.hidden());
     // ── the answer in one sentence
@@ -184,7 +185,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState) {
             ui.label(RichText::new(&line).size(16.0));
         });
         ui.horizontal(|ui| {
-            if let Some(f) = &s.got {
+            if let (Some(f), true) = (&s.got, level != Level::Beginner) {
                 let at = f.health.as_ref().map(|h| h.at).unwrap_or(0);
                 dim(ui, format!("asked {} · took {} ms", when(at), f.took_ms));
             }
@@ -213,7 +214,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState) {
                     status_icon(ui, sev(fi.sev), 18.0);
                     ui.label(RichText::new(&fi.what).size(15.0).strong());
                 });
-                if !fi.why.is_empty() {
+                if !fi.why.is_empty() && level != Level::Beginner {
                     ui.label(RichText::new(&fi.why).color(c_dim()));
                 }
                 if !fi.fix.is_empty() {
@@ -231,7 +232,9 @@ pub fn show(ui: &mut Ui, s: &mut HealthState) {
                     if small_btn(ui, "Hide for a day").clicked() {
                         snooze = Some(fi.id.clone());
                     }
-                    dim(ui, format!("id: {}", fi.id));
+                    if level == Level::Advanced {
+                        dim(ui, format!("id: {}", fi.id));
+                    }
                 });
             });
             ui.add_space(S2);
@@ -252,6 +255,15 @@ pub fn show(ui: &mut Ui, s: &mut HealthState) {
         ui.add_space(S3);
     }
     // ── the desktop's checks
+    if level == Level::Beginner {
+        // a person who is not looking for details gets the count and nothing else; the sections are for the other two levels
+        if let Ok(d) = &f.doctor {
+            card(ui, |ui| {
+                ui.label(if d.problems == 0 { "The desktop's own check-up found nothing to fix.".to_string() } else { format!("The desktop's own check-up found {} thing(s) to look at. Switch to Technical to see them.", d.problems) });
+            });
+        }
+        return;
+    }
     section(ui, Icon::Diagnostics, "Checks");
     match &f.doctor {
         Err(p) => problem(ui, p),
@@ -259,12 +271,15 @@ pub fn show(ui: &mut Ui, s: &mut HealthState) {
             for sec in &d.sections {
                 let bad = sec.rows.iter().filter(|r| matches!(r.st, St::Bad | St::Warn)).count();
                 let head = if bad > 0 { format!("{} · {bad} to look at", sec.title) } else { sec.title.clone() };
-                egui::CollapsingHeader::new(RichText::new(head).size(14.0)).id_salt(("doctor", &sec.title)).default_open(bad > 0).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new(head).size(14.0)).id_salt(("doctor", &sec.title)).default_open(bad > 0 || level == Level::Advanced).show(ui, |ui| {
                     for r in &sec.rows {
                         ui.horizontal_wrapped(|ui| {
                             status_icon(ui, st(r.st), 14.0);
                             ui.label(mono(r.name.clone()));
                             ui.label(RichText::new(&r.detail).color(c_dim()));
+                            if level == Level::Advanced {
+                                dim(ui, format!("[{}]", match r.st { St::Ok => "ok", St::Note => "note", St::Warn => "warn", St::Bad => "bad" }));
+                            }
                         });
                         if !r.fix.is_empty() {
                             ui.horizontal(|ui| {

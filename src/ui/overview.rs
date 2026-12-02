@@ -26,7 +26,7 @@ fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             status_icon(ui, sev, 18.0);
-            ui.label(RichText::new(format!("Desktop: {line}")).size(15.0));
+            ui.add(egui::Label::new(RichText::new(format!("Desktop: {line}")).size(15.0)).wrap());
             if sev != Sev::Good && small_btn(ui, "Open health").clicked() {
                 *goto = Some(Tab::Health);
             }
@@ -35,12 +35,55 @@ fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     ui.add_space(S3);
 }
 
+/// Heat, power and waiting-for-memory from the machine's own sensors. Technical shows the numbers with units; advanced adds the id and where each comes from and keeps
+/// readings that are missing (with the reason) in the list; beginner does not show this card at all.
+fn sensors_card(ui: &mut Ui, c: &Ctx) {
+    use nemo_monitor_core::metric::State;
+    let want: &[&str] = if c.level == Level::Advanced { &["temp.", "fan.", "bat.power_w", "bat.percent", "bat.status", "cpu.power", "cpu.throttle", "mem.psi", "platform.profile", "gpu."] } else { &["bat.power_w", "mem.psi.some.avg10", "cpu.throttle.count"] };
+    let mut rows: Vec<&nemo_monitor_core::metric::Metric> = c.env.latest.iter().filter(|m| want.iter().any(|w| m.id.starts_with(w))).collect();
+    let pkg = nemo_monitor_core::collect::sensors::cpu_package(&c.env.latest);
+    if c.level != Level::Advanced {
+        if let Some(p) = pkg {
+            rows.insert(0, p);
+        }
+        rows.retain(|m| m.is_ok());
+    }
+    if rows.is_empty() {
+        return;
+    }
+    card(ui, |ui| {
+        section(ui, Icon::Cpu, if c.level == Level::Advanced { "Sensors and sources" } else { "Heat and power" });
+        for m in rows.iter().take(if c.level == Level::Advanced { 40 } else { 5 }) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&m.label).color(c_dim()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let col = match &m.state { State::Ok => c_text(), State::Stale => c_warn(), _ => c_dim() };
+                    ui.label(RichText::new(m.shown()).color(col).strong());
+                    if c.level == Level::Advanced {
+                        ui.label(mono(format!("{} · {}", m.id, m.source)));
+                    }
+                });
+            });
+        }
+        if c.level == Level::Advanced {
+            dim(ui, "A reading with no value shows why. Zero is never used for \"cannot read\".");
+        }
+    });
+    ui.add_space(S3);
+}
+
 pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     health_strip(ui, c, goto);
     match c.level {
         Level::Beginner => beginner(ui, c, goto),
-        Level::Intermediate => technical(ui, c, goto),
-        Level::Advanced => advanced(ui, c, goto),
+        Level::Intermediate => {
+            technical(ui, c, goto);
+            sensors_card(ui, c);
+        }
+        Level::Advanced => {
+            advanced(ui, c, goto);
+            sensors_card(ui, c);
+        }
     }
 }
 
@@ -198,8 +241,8 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             });
             ui.add_space(S5);
             stat(ui, "Health score", &format!("{} / 100", sc), if sc >= 75 { c_good() } else if sc >= 55 { c_warn() } else { c_bad() });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if btn(ui, "Open Diagnostics").clicked() {
                         *goto = Some(Tab::Diagnostics);
                     }
@@ -315,8 +358,8 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             stat(ui, "Threads", &s.procs.iter().map(|p| p.threads).sum::<u32>().to_string(), c_text());
             stat(ui, "Uptime", &level::duration(s.uptime), c_text());
             stat(ui, "Swap", &level::bytes(s.swap_used), c_text());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if btn(ui, "Diagnostics console").clicked() {
                         *goto = Some(Tab::Diagnostics);
                     }

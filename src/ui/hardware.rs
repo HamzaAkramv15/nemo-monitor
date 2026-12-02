@@ -8,7 +8,8 @@ use super::Env;
 use crate::theme::*;
 use crate::widgets::*;
 
-pub fn show(ui: &mut Ui, env: &Env) {
+pub fn show(ui: &mut Ui, env: &Env, level: crate::level::Level) {
+    use crate::level::Level;
     if env.facts.is_empty() {
         dim(ui, "Reading the hardware…");
         return;
@@ -24,9 +25,12 @@ pub fn show(ui: &mut Ui, env: &Env) {
     for sec in sections {
         card(ui, |ui| {
             section(ui, crate::icons::Icon::Hardware, sec);
-            for f in env.facts.iter().filter(|f| f.section == sec) {
+            for f in env.facts.iter().filter(|f| f.section == sec && (level != Level::Beginner || f.value.is_some())) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(&f.key).color(c_dim()));
+                    if level == Level::Advanced {
+                        ui.label(mono(format!("[{}]", f.source)));
+                    }
                     match (&f.value, &f.state) {
                         (Some(v), _) => ui.label(RichText::new(v).strong()),
                         (None, State::Denied { why, .. }) => ui.label(RichText::new(format!("needs permission: {why}")).color(c_dim())),

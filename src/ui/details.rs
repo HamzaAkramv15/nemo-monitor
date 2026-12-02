@@ -48,7 +48,8 @@ fn note_for(m: &Metric) -> Option<&'static str> {
     })
 }
 
-fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric) {
+fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric, level: crate::level::Level) {
+    use crate::level::Level;
     let numeric = m.unit != Unit::Text && m.value.is_some();
     ui.horizontal(|ui| {
         let col = match &m.state {
@@ -58,7 +59,7 @@ fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric) {
         };
         ui.label(RichText::new(&m.label).color(c_dim()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if numeric && small_btn(ui, if st.open.contains(&m.id) { "hide history" } else { "history" }).clicked() {
+            if numeric && level != Level::Beginner && small_btn(ui, if st.open.contains(&m.id) { "hide history" } else { "history" }).clicked() {
                 if !st.open.remove(&m.id) {
                     st.open.insert(m.id.clone());
                 }
@@ -69,7 +70,10 @@ fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric) {
             }
         });
     });
-    if let State::Denied { fix, .. } = &m.state {
+    if level == Level::Advanced {
+        dim(ui, format!("{}  ·  from {}  ·  every {} s", m.id, m.source, (m.interval_ms / 1000).max(1)));
+    }
+    if let (State::Denied { fix, .. }, true) = (&m.state, level != Level::Beginner) {
         if !fix.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
@@ -80,6 +84,7 @@ fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric) {
             });
         }
     }
+    // beginner: the explanation is the point; the others get it too, under the number
     if let Some(n) = note_for(m) {
         dim(ui, n);
     }
@@ -97,24 +102,35 @@ fn row(ui: &mut Ui, env: &Env, st: &mut DetailState, m: &Metric) {
     }
 }
 
-pub fn show(ui: &mut Ui, env: &Env, st: &mut DetailState) {
+pub fn show(ui: &mut Ui, env: &Env, st: &mut DetailState, level: crate::level::Level) {
+    use crate::level::Level;
     if env.latest.is_empty() {
         dim(ui, "Reading the machine…");
         return;
     }
-    dim(ui, format!("{} readings · the last pass took {} ms · {}", env.latest.len(), env.last_tick_ms, if env.recording { "recording to the history file" } else { "history kept in memory while this window is open (Settings: turn recording on to keep it)" }));
+    if level == Level::Beginner {
+        dim(ui, "The things worth knowing, in plain words. Switch to Technical or Advanced for every reading.");
+    } else {
+        dim(ui, format!("{} readings · the last pass took {} ms · {}", env.latest.len(), env.last_tick_ms, if env.recording { "recording to the history file" } else { "history kept in memory while this window is open (Settings: turn recording on to keep it)" }));
+    }
     ui.add_space(S2);
     for (title, prefixes, open) in GROUPS {
-        let rows: Vec<&Metric> = env.latest.iter().filter(|m| prefixes.iter().any(|p| m.id.starts_with(p))).collect();
+        let mut rows: Vec<&Metric> = env.latest.iter().filter(|m| prefixes.iter().any(|p| m.id.starts_with(p))).collect();
+        if level == Level::Beginner {
+            // only what a person can act on: readings that have a value and an explanation, and no more than four per group
+            rows.retain(|m| m.is_ok() && note_for(m).is_some());
+            rows.truncate(4);
+        }
         if rows.is_empty() {
             continue;
         }
         let gone = rows.iter().filter(|m| !m.is_ok()).count();
+        let gone = if level == Level::Beginner { 0 } else { gone };
         let head = if gone > 0 { format!("{title} · {} readings · {gone} without a value", rows.len()) } else { format!("{title} · {} readings", rows.len()) };
         egui::CollapsingHeader::new(RichText::new(head).size(14.0)).id_salt(("details", *title)).default_open(*open).show(ui, |ui| {
             card(ui, |ui| {
                 for m in rows {
-                    row(ui, env, st, m);
+                    row(ui, env, st, m, level);
                 }
             });
         });

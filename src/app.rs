@@ -418,7 +418,7 @@ impl eframe::App for App {
                 if let Ok(h) = self.hub.lock() {
                     self.env = ui::Env::of(&h);
                 }
-                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref() };
+                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref(), env: &self.env };
                 match self.tab {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
                     Tab::Startup => ui::startup::show(ui, &c, &mut self.start),
@@ -427,15 +427,15 @@ impl eframe::App for App {
                             ui.set_width(ui.available_width() - 6.0);
                             match other {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),
-                                Tab::Health => ui::health::show(ui, &mut self.health),
-                                Tab::Details => ui::details::show(ui, &self.env, &mut self.details),
-                                Tab::Timeline => ui::timeline::show(ui, &self.env, &mut self.timeline),
+                                Tab::Health => ui::health::show(ui, &mut self.health, self.level),
+                                Tab::Details => ui::details::show(ui, &self.env, &mut self.details, self.level),
+                                Tab::Timeline => ui::timeline::show(ui, &self.env, &mut self.timeline, self.level),
                                 Tab::Investigate => {
                                     let cx = ui.ctx().clone();
-                                    ui::investigate::show(ui, &self.env, &mut self.invest, &cx)
+                                    ui::investigate::show(ui, &self.env, &mut self.invest, &cx, self.level)
                                 }
-                                Tab::Hardware => ui::hardware::show(ui, &self.env),
-                                Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs),
+                                Tab::Hardware => ui::hardware::show(ui, &self.env, self.level),
+                                Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs, self.level),
                                 Tab::Performance => ui::performance::show(ui, &c, &mut self.perf),
                                 Tab::Storage => ui::storage::show(ui, &c, &mut self.storage),
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),

@@ -32,6 +32,8 @@ pub struct Ctx<'a> {
     pub usage: &'a crate::history::UsageStore,
     /// what the desktop said about its own health (None until the first answer)
     pub health: Option<&'a crate::nemo::Fetched>,
+    /// the hub's readings (temperatures, power, pressure) and the history store
+    pub env: &'a Env,
 }
 
 /// What the new pages read of the hub, copied once per frame (a few dozen readings): the window never holds the hub's lock while it draws.

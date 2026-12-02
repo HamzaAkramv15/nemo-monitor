@@ -40,7 +40,8 @@ fn when(ms: i64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.year, tm.mon, tm.day, tm.hour, tm.min)
 }
 
-pub fn show(ui: &mut Ui, env: &Env, st: &mut InvState, ctx: &eframe::egui::Context) {
+pub fn show(ui: &mut Ui, env: &Env, st: &mut InvState, ctx: &eframe::egui::Context, level: crate::level::Level) {
+    use crate::level::Level;
     // an answer waiting for `systemd-analyze`
     if let Some(rx) = &st.boot {
         if let Ok(t) = rx.try_recv() {
@@ -109,7 +110,8 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut InvState, ctx: &eframe::egui::Conte
                     }
                 }
             };
-            if !a.evidence.is_empty() {
+            // beginner: the answer and what to do; technical: the measurements and causes too; advanced: everything, including what was ruled out and the limits
+            if !a.evidence.is_empty() && level != Level::Beginner {
                 ui.add_space(S2);
                 ui.label(RichText::new("What was measured").color(c_dim()));
                 for (k, v) in &a.evidence {
@@ -120,13 +122,24 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut InvState, ctx: &eframe::egui::Conte
                 }
             }
             list(ui, "Likely causes", &a.causes);
-            list(ui, "Ruled out", &a.ruled_out);
+            if level == Level::Advanced {
+                list(ui, "Ruled out", &a.ruled_out);
+            }
             list(ui, "What to do", &a.actions);
-            list(ui, "What this cannot see", &a.limits);
+            if level != Level::Beginner {
+                list(ui, "What this cannot see", &a.limits);
+            }
+            if level == Level::Advanced {
+                ui.add_space(S2);
+                dim(ui, format!("investigation id: {} · verdict: {:?} · confidence: {:?}", a.id, a.verdict, a.confidence));
+            }
         });
         ui.add_space(S3);
     }
-    // what is unusual now, against the usual at this hour
+    // what is unusual now, against the usual at this hour (not for beginners: it needs a week of history and is a technical comparison)
+    if level == Level::Beginner {
+        return;
+    }
     section(ui, crate::icons::Icon::Details, "Unusual right now");
     let Some(store) = env.store.clone() else { return };
     let ids: Vec<(String, &str)> = {

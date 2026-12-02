@@ -249,21 +249,45 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
     let r = size * 0.42;
         let start = std::f32::consts::PI * 0.75;
     let sweep = std::f32::consts::PI * 1.5;
-    // a ring of whole-pixel squares: dense enough to read as one band, every square snapped to the pixel grid so no edge is half-covered
-    let n = (size * 0.9) as usize;
+    // a segmented ring of smooth, anti-aliased sectors: the same cells as the other Nemo gauges (equal segments, equal gaps), but crisp at any size and scale.
+    // Filled cells get a lighter edge on the outside so the band has a little depth; the unfilled ones are a quiet track.
     let f = frac.clamp(0.0, 1.0);
+    let n = 20usize;
     let on = (f * n as f32).round() as usize;
-    let side = (size * 0.07).round().max(4.0);
-    let snap = |v: f32| v.round();
+    let thick = (size * 0.11).max(5.0);
+    let r_out = size * 0.47;
+    let r_in = r_out - thick;
+    let gap = 0.045_f32; // radians between cells
+    let step = sweep / n as f32;
+    let arc = |ui: &Ui, a0: f32, a1: f32, fill: Color32, edge: Option<Color32>| {
+        let seg = 6;
+        let mut pts: Vec<egui::Pos2> = Vec::with_capacity(seg * 2 + 2);
+        for k in 0..=seg {
+            let a = a0 + (a1 - a0) * k as f32 / seg as f32;
+            pts.push(pos2(c.x + r_out * a.cos(), c.y + r_out * a.sin()));
+        }
+        for k in (0..=seg).rev() {
+            let a = a0 + (a1 - a0) * k as f32 / seg as f32;
+            pts.push(pos2(c.x + r_in * a.cos(), c.y + r_in * a.sin()));
+        }
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, egui::Stroke::NONE));
+        if let Some(e) = edge {
+            let outer: Vec<egui::Pos2> = (0..=seg).map(|k| { let a = a0 + (a1 - a0) * k as f32 / seg as f32; pos2(c.x + (r_out - 0.75) * a.cos(), c.y + (r_out - 0.75) * a.sin()) }).collect();
+            ui.painter().add(egui::Shape::line(outer, egui::Stroke::new(1.5_f32, e)));
+        }
+    };
     for k in 0..n {
-        let a = start + sweep * (k as f32 + 0.5) / n as f32;
-        let pos = pos2(snap(c.x + r * a.cos()), snap(c.y + r * a.sin()));
-        let col = if k < on { color } else { c_raised() };
-        ui.painter().rect_filled(Rect::from_min_size(pos2(pos.x - (side / 2.0).floor(), pos.y - (side / 2.0).floor()), vec2(side, side)), CornerRadius::ZERO, col);
+        let a0 = start + step * k as f32 + gap / 2.0;
+        let a1 = start + step * (k + 1) as f32 - gap / 2.0;
+        if k < on {
+            arc(ui, a0, a1, color, None);
+        } else {
+            arc(ui, a0, a1, c_raised(), None);
+        }
     }
     let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
     ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
-    ui.painter().text(c + vec2(0.0, size * 0.17), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.12), c_dim());
+    ui.painter().text(c + vec2(0.0, size * 0.15), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.105), c_dim());
 }
 
 pub fn sparkline(ui: &mut Ui, data: &VecDeque<f32>, color: Color32, max: f32, height: f32) {

@@ -37,11 +37,12 @@ pub struct DiagState {
     pub msg: Option<(String, Instant)>,
     start: Instant,
     pub raw_open: bool,
+    pub jump: bool,
 }
 
 impl Default for DiagState {
     fn default() -> Self {
-        DiagState { sel: None, cat: None, filter: 0, sort: (0, true), log: vec![], prev: HashMap::new(), th: Thresholds::default(), msg: None, start: Instant::now(), raw_open: false }
+        DiagState { sel: None, cat: None, filter: 0, sort: (0, true), log: vec![], prev: HashMap::new(), th: Thresholds::default(), msg: None, start: Instant::now(), raw_open: false, jump: false }
     }
 }
 
@@ -189,6 +190,38 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     ui.add_space(S3);
 
     // ---- category tiles
+    if let Some(cat) = st.cat {
+        // the answer opens right here, above the tiles, and the page scrolls to it: a click must visibly do something
+        if st.jump {
+            ui.scroll_to_cursor(Some(egui::Align::TOP));
+            st.jump = false;
+        }
+        card(ui, |ui| {
+            section(ui, cat.icon(), &format!("{}: what we found", cat.plain()));
+            for ch in c.findings.iter().filter(|x| x.cat == cat) {
+                ui.horizontal(|ui| {
+                    status_icon(ui, ch.sev, 18.0);
+                    ui.label(RichText::new(&ch.title).strong());
+                });
+                ui.add(egui::Label::new(RichText::new(&ch.b).color(c_dim())).wrap());
+                if ch.sev != Sev::Good {
+                    for step in ch.steps.iter().take(3) {
+                        ui.add(egui::Label::new(format!("   \u{2022}  {step}")).wrap());
+                    }
+                    if let Some(t) = ch.tab {
+                        if small_btn(ui, format!("Show me in {}", t.name())).clicked() {
+                            *goto = Some(t);
+                        }
+                    }
+                }
+                ui.add_space(S2);
+            }
+            if small_btn(ui, "Close").clicked() {
+                st.cat = None;
+            }
+        });
+        ui.add_space(S3);
+    }
     ui.label(RichText::new("Everything we checked").size(16.0).strong());
     ui.add_space(S1);
     // as many tiles per row as fit (about 200 points each): a narrow window gets two or one
@@ -200,19 +233,6 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             }
         });
         ui.add_space(S2);
-    }
-    if let Some(cat) = st.cat {
-        card(ui, |ui| {
-            section(ui, cat.icon(), &format!("{} - the details", cat.plain()));
-            for ch in c.findings.iter().filter(|x| x.cat == cat) {
-                ui.horizontal(|ui| {
-                    status_icon(ui, ch.sev, 18.0);
-                    ui.label(RichText::new(&ch.title).strong());
-                });
-                ui.add(egui::Label::new(RichText::new(&ch.b).color(c_dim())).wrap());
-                ui.add_space(S1);
-            }
-        });
     }
 }
 
@@ -244,8 +264,9 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
                 ui.add(egui::Label::new(RichText::new(&ch.short).color(c_dim()).size(13.0)).wrap());
             }
             ui.add_space(S1);
-            if small_btn(ui, if selected { "Hide details" } else { "Details" }).clicked() {
+            if small_btn(ui, if selected { "Close" } else { "What was found" }).clicked() {
                 st.cat = if selected { None } else { Some(cat) };
+                st.jump = st.cat.is_some();
             }
         });
 }

@@ -78,14 +78,26 @@ fn when(ms: i64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.year, tm.mon, tm.day, tm.hour, tm.min)
 }
 
-pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState) {
+pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level::Level) {
+    use crate::level::Level;
     let Some(store) = env.store.clone() else { return dim(ui, "Starting…") };
-    let ch = choices(env);
+    let mut ch = choices(env);
+    if level == Level::Beginner {
+        // one chart a person understands: how busy the computer was, and how full memory was
+        ch.retain(|c| c.0 == "cpu.load1" || c.0 == "mem.used_pct");
+        for c in ch.iter_mut() {
+            c.1 = if c.0 == "cpu.load1" { "How busy".into() } else { "How full memory was".into() };
+        }
+    }
     if ch.is_empty() {
         return dim(ui, "No readings yet.");
     }
     st.metric = st.metric.min(ch.len() - 1);
-    if let Some(i) = chips(ui, &RANGES.iter().map(|r| r.0).collect::<Vec<_>>(), st.range, c_accent()) {
+    if level == Level::Beginner {
+        st.range = st.range.min(2);
+    }
+    let shown: Vec<&str> = RANGES.iter().take(if level == Level::Beginner { 3 } else { RANGES.len() }).map(|r| r.0).collect();
+    if let Some(i) = chips(ui, &shown, st.range, c_accent()) {
         st.range = i;
     }
     ui.add_space(S1);
@@ -111,7 +123,16 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState) {
             line_chart_t(ui, &[Series { data: &data, color: c_accent(), name: &label }], max * 1.1, 160.0, 240, &f, span as f32 / 1000.0 / 240.0);
             let (lo, hi) = (pts.iter().map(|p| p.min).fold(f64::MAX, f64::min), pts.iter().map(|p| p.max).fold(f64::MIN, f64::max));
             let avg = pts.iter().map(|p| p.avg).sum::<f64>() / pts.len() as f64;
-            dim(ui, format!("lowest {} · average {} · highest {}", fmt(lo, unit), fmt(avg, unit), fmt(hi, unit)));
+            match level {
+                Level::Beginner => dim(ui, format!("Usually around {}, at worst {}.", fmt(avg, unit), fmt(hi, unit))),
+                Level::Intermediate => dim(ui, format!("lowest {} · average {} · highest {}", fmt(lo, unit), fmt(avg, unit), fmt(hi, unit))),
+                Level::Advanced => {
+                    let mut v: Vec<f64> = pts.iter().map(|p| p.avg).collect();
+                    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    let p95 = v.get(((v.len() as f64) * 0.95) as usize).copied().unwrap_or(hi);
+                    dim(ui, format!("min {} · avg {} · p95 {} · max {} · {} points · id {}", fmt(lo, unit), fmt(avg, unit), fmt(p95, unit), fmt(hi, unit), pts.len(), id));
+                }
+            }
         }
     });
     ui.add_space(S3);
@@ -130,8 +151,11 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState) {
                 };
                 pill(ui, &e.kind, c);
                 ui.label(RichText::new(&e.title).strong());
-                if !e.detail.is_empty() {
+                if !e.detail.is_empty() && level != Level::Beginner {
                     ui.label(RichText::new(&e.detail).color(c_dim()));
+                }
+                if level == Level::Advanced {
+                    ui.label(mono(format!("{} · {}", e.source, e.key)));
                 }
             });
         }

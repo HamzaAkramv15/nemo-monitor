@@ -31,7 +31,8 @@ impl PrefsState {
     }
 }
 
-pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState) {
+pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState, level: crate::level::Level) {
+    use crate::level::Level;
     card(ui, |ui| {
         section(ui, crate::icons::Icon::History, "History");
         ui.label("Keep a history of this computer's readings and events on disk.");
@@ -57,6 +58,15 @@ pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState) {
         }
     });
     ui.add_space(S3);
+    if level == Level::Beginner {
+        if let Some(m) = &s.msg {
+            card(ui, |ui| {
+                ui.label(m);
+            });
+        }
+        dim(ui, "More settings (the network test, exporting and erasing the history) are in Technical and Advanced.");
+        return;
+    }
     card(ui, |ui| {
         section(ui, crate::icons::Icon::Network, "Network test");
         dim(ui, "A host to ping now and then for packet loss and round-trip time. Empty means no test: nothing is sent.");
@@ -82,7 +92,10 @@ pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState) {
                 let (readings, events) = st.lock().map(|g| g.count()).unwrap_or((0, 0));
                 kv(ui, "readings kept", &readings.to_string());
                 kv(ui, "events kept", &events.to_string());
-                kv(ui, "last pass took", &format!("{} ms", env.last_tick_ms));
+                if level == Level::Advanced {
+                    kv(ui, "last pass took", &format!("{} ms", env.last_tick_ms));
+                    kv(ui, "settings file", &nemo_monitor_core::prefs::path().display().to_string());
+                }
                 kv(ui, "file", &if env.recording { nemo_monitor_core::store::default_path().display().to_string() } else { "none (memory only)".into() });
                 ui.horizontal(|ui| {
                     if btn(ui, "Export readings as CSV").clicked() {
