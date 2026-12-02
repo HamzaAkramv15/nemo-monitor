@@ -23,6 +23,12 @@ impl PrefsState {
         flag.store(p.record, Ordering::Relaxed);
         PrefsState { host_edit: p.ping_host.clone(), prefs: p, record_flag: flag, confirm_forget: false, msg: None }
     }
+    /// the one switch for keeping a history (shown on the History page)
+    pub fn set_record(&mut self, on: bool) {
+        self.prefs.record = on;
+        self.save();
+    }
+
     fn save(&mut self) {
         self.record_flag.store(self.prefs.record, Ordering::Relaxed);
         if let Err(e) = prefs::save(&self.prefs) {
@@ -34,18 +40,10 @@ impl PrefsState {
 pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState, level: crate::level::Level) {
     use crate::level::Level;
     card(ui, |ui| {
-        section(ui, crate::icons::Icon::History, "History");
-        ui.label("Keep a history of this computer's readings and events on disk.");
-        dim(ui, "It holds numbers (load, memory, temperatures, battery, disk), the names of the busiest programs, and events (crashes, failures, heat). It stays on this computer; nothing is sent anywhere. It is off until you turn it on.");
-        ui.horizontal(|ui| {
-            if toggle(ui, "Record history", s.prefs.record).clicked() {
-                s.prefs.record = !s.prefs.record;
-                s.save();
-            }
-            dim(ui, if env.recording { "recording now" } else { "not recording: charts last only while this window is open" });
-        });
+        section(ui, crate::icons::Icon::History, &crate::i18n::tr("How long to keep the history"));
+        dim(ui, crate::i18n::tr(if s.prefs.record { "Recording is on. Whether to record is decided on the History page." } else { "Recording is off. Whether to record is decided on the History page." }));
         ui.add_space(S2);
-        ui.label("Keep it for");
+        ui.label(crate::i18n::tr("Keep it for"));
         let opts = [7i64, 30, 90, 365];
         let cur = opts.iter().position(|d| *d == s.prefs.keep_days).unwrap_or(2);
         if let Some(i) = chips(ui, &["7 days", "30 days", "90 days", "1 year"], cur, c_accent()) {

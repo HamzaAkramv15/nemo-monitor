@@ -88,7 +88,7 @@ fn actions(ui: &mut Ui, _c: &Ctx, _st: &mut DiagState) {
         super::request(ui.ctx(), super::Req::ReportCopy);
     }
     if btn(ui, "Why is my computer slow?").clicked() {
-        super::request(ui.ctx(), super::Req::Why);
+        super::request(ui.ctx(), super::Req::Investigate("slow"));
     }
 }
 

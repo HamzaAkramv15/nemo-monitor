@@ -12,7 +12,7 @@ use crate::why::{self, Why};
 use crate::diagnostics::{self, Check, Sev};
 use crate::icons::{self, Icon};
 use crate::level::{self, Level};
-use crate::state::{History, Tab};
+use crate::state::{History, Section, Tab};
 use crate::theme::*;
 use crate::ui::{self, Ctx};
 use crate::widgets::*;
@@ -44,6 +44,9 @@ pub struct App {
     invest: ui::investigate::InvState,
     prefs: ui::prefs::PrefsState,
     health_fed: Option<std::time::Instant>,
+    last: std::collections::HashMap<Section, Tab>,
+    cleanup_open: bool,
+    inv_open: bool,
     samples: Vec<Sample>,
     usage: UsageStore,
     why: Option<Why>,
@@ -54,20 +57,34 @@ pub struct App {
 fn tab_icon(t: Tab) -> Icon {
     match t {
         Tab::Overview => Icon::Overview,
-        Tab::Health => Icon::Health,
-        Tab::Details => Icon::Details,
-        Tab::Timeline => Icon::Timeline,
-        Tab::Investigate => Icon::Investigate,
-        Tab::Hardware => Icon::Hardware,
-        Tab::Settings => Icon::Settings,
         Tab::Processes => Icon::Processes,
         Tab::Performance => Icon::Performance,
+        Tab::Memory => Icon::Memory,
+        Tab::Graphics => Icon::Cpu,
+        Tab::Power => Icon::Battery,
         Tab::Startup => Icon::Startup,
-        Tab::Storage => Icon::Storage,
+        Tab::Storage | Tab::Cleanup => Icon::Storage,
         Tab::Network => Icon::Network,
-        Tab::Cleanup => Icon::Cleanup,
+        Tab::Timeline => Icon::Timeline,
         Tab::History => Icon::History,
         Tab::Diagnostics => Icon::Diagnostics,
+        Tab::Health => Icon::Health,
+        Tab::Details => Icon::Details,
+        Tab::Hardware => Icon::Hardware,
+        Tab::Settings => Icon::Settings,
+    }
+}
+
+/// the icon of a section in the sidebar
+fn section_icon(sec: Section) -> Icon {
+    match sec {
+        Section::Overview => Icon::Overview,
+        Section::Processes => Icon::Processes,
+        Section::Performance => Icon::Performance,
+        Section::Startup => Icon::Startup,
+        Section::History => Icon::History,
+        Section::Checkup => Icon::Health,
+        Section::Computer => Icon::Hardware,
     }
 }
 
@@ -77,7 +94,12 @@ impl App {
         let shared: SharedRef = Arc::new(Mutex::new(Shared::default()));
         let repaint = cc.egui_ctx.clone();
         let hub: nemo_monitor_core::hub::HubRef = Default::default();
-        let prefs0 = nemo_monitor_core::prefs::load();
+        let mut prefs0 = nemo_monitor_core::prefs::load();
+        // someone who already has a history keeps recording: the switch starts where their data says they were
+        if !nemo_monitor_core::prefs::path().exists() && !history::load_samples(14).is_empty() {
+            prefs0.record = true;
+            let _ = nemo_monitor_core::prefs::save(&prefs0);
+        }
         let flag = Arc::new(std::sync::atomic::AtomicBool::new(prefs0.record));
         {
             let repaint = cc.egui_ctx.clone();
@@ -86,20 +108,22 @@ impl App {
         data::spawn(shared.clone(), Some(std::sync::Arc::new(move || repaint.request_repaint())));
         // Optional start-up overrides (handy for demos and screenshots).
         let tab = match std::env::var("NEMO_MONITOR_TAB").ok().as_deref() {
+            Some("processes") => Tab::Processes,
+            Some("performance") | Some("processor") => Tab::Performance,
+            Some("memory") => Tab::Memory,
+            Some("graphics") | Some("gpu") => Tab::Graphics,
+            Some("storage") => Tab::Storage,
+            Some("cleanup") => Tab::Cleanup,
+            Some("network") => Tab::Network,
+            Some("power") => Tab::Power,
+            Some("startup") => Tab::Startup,
+            Some("timeline") => Tab::Timeline,
+            Some("history") => Tab::History,
+            Some("diagnostics") | Some("checkup") => Tab::Diagnostics,
             Some("health") => Tab::Health,
             Some("details") => Tab::Details,
-            Some("timeline") => Tab::Timeline,
-            Some("investigate") => Tab::Investigate,
             Some("hardware") => Tab::Hardware,
             Some("settings") => Tab::Settings,
-            Some("processes") => Tab::Processes,
-            Some("performance") => Tab::Performance,
-            Some("startup") => Tab::Startup,
-            Some("storage") => Tab::Storage,
-            Some("network") => Tab::Network,
-            Some("diagnostics") => Tab::Diagnostics,
-            Some("cleanup") => Tab::Cleanup,
-            Some("history") => Tab::History,
             _ => Tab::Overview,
         };
         let level = match std::env::var("NEMO_MONITOR_LEVEL").ok().as_deref() {
@@ -125,6 +149,9 @@ impl App {
             invest: Default::default(),
             prefs: ui::prefs::PrefsState::new(prefs0, flag),
             health_fed: None,
+            last: Default::default(),
+            cleanup_open: false,
+            inv_open: false,
             perf: Default::default(),
             start: Default::default(),
             storage: Default::default(),
@@ -182,7 +209,7 @@ impl App {
                 }
             }
             // Persist one sample per minute unless the background collector already does it.
-            if sq % 60 == 0 && !history::collector_running() {
+            if sq % 60 == 0 && !history::collector_running() && self.prefs.prefs.record {
                 let smp = Sample::from_now(&s, &self.slow);
                 history::append_sample(&smp);
                 self.samples.push(smp);
@@ -239,14 +266,16 @@ impl App {
         let attention = self.findings.iter().filter(|f| f.sev >= Sev::Warn).count();
         // a narrow window gets an icon-only sidebar (the names are in the hover text), so the page keeps its room
         let compact = ctx.screen_rect().width() < 820.0;
+        let mut open: Option<Tab> = None;
         egui::SidePanel::left("nav")
             .exact_width(if compact { 52.0 } else { 168.0 })
             .resizable(false)
             .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin { left: 8, right: 8, top: 10, bottom: 10 }).stroke(Stroke::new(1.0_f32, c_border())))
             .show(ctx, |ui| {
-                for t in Tab::ALL {
-                    let sel = self.tab == t;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                let here = self.tab.section();
+                for sec in Section::ALL {
+                    let sel = here == sec;
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                     if sel {
                         ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_accent().gamma_multiply(0.26));
                         ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(2.0, rect.height())), CornerRadius::ZERO, c_accent());
@@ -254,52 +283,88 @@ impl App {
                         ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_card());
                     }
                     let col = if sel { c_text() } else { c_dim() };
-                    icons::square(ui.painter(), if compact { rect.center() } else { rect.left_center() + vec2(15.0, 0.0) }, 16.0, tab_icon(t), if sel { c_text() } else { c_dim() });
+                    icons::square(ui.painter(), if compact { rect.center() } else { rect.left_center() + vec2(15.0, 0.0) }, 16.0, section_icon(sec), col);
                     if !compact {
-                        ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, t.name().to_lowercase(), FontId::proportional(13.0), col);
+                        ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr(sec.name()).to_lowercase(), FontId::proportional(13.0), col);
                     }
-                    let resp = if compact { resp.on_hover_text(t.name()) } else { resp };
-                    if t == Tab::Diagnostics && attention > 0 {
+                    let resp = if compact { resp.on_hover_text(crate::i18n::tr(sec.name())) } else { resp };
+                    if sec == Section::Checkup && attention > 0 {
                         let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { c_bad() } else { c_warn() };
                         let c = if compact { rect.right_top() + vec2(-8.0, 8.0) } else { rect.right_center() - vec2(14.0, 0.0) };
                         ui.painter().rect_filled(Rect::from_center_size(c, vec2(16.0, 16.0)), CornerRadius::ZERO, worst);
                         ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.0), c_on_accent());
                     }
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t.name()));
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, sec.name()));
                     if resp.clicked() {
-                        self.tab = t;
+                        open = Some(self.last.get(&sec).copied().unwrap_or(sec.home()));
                     }
                     ui.add_space(2.0);
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    // the settings: one small gear at the bottom
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                    let sel = self.tab == Tab::Settings;
+                    if sel {
+                        ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_accent().gamma_multiply(0.26));
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_card());
+                    }
+                    icons::square(ui.painter(), if compact { rect.center() } else { rect.left_center() + vec2(15.0, 0.0) }, 16.0, Icon::Settings, if sel { c_text() } else { c_dim() });
+                    if !compact {
+                        ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr("settings"), FontId::proportional(13.0), if sel { c_text() } else { c_dim() });
+                    }
+                    if resp.on_hover_text(crate::i18n::tr("Settings")).clicked() {
+                        open = Some(Tab::Settings);
+                    }
                     if compact {
                         return;
                     }
                     ui.add_space(S1);
-                    ui.label(RichText::new("live data from this computer.\nnothing leaves it.").size(11.5).color(c_faint()));
+                    ui.label(RichText::new(crate::i18n::tr("live data from this computer.\nnothing leaves it.")).size(11.5).color(c_faint()));
                     ui.add_space(S1);
-                    ui.label(RichText::new("keys 1 2 3: level").size(11.5).color(c_faint()));
+                    ui.label(RichText::new(crate::i18n::tr("keys 1 2 3: level")).size(11.5).color(c_faint()));
                 });
             });
+        if let Some(t) = open {
+            self.open(t);
+        }
     }
 
     fn header(&mut self, ctx: &egui::Context) {
+        let mut open: Option<Tab> = None;
         egui::TopBottomPanel::top("top")
             .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 18, right: 18, top: 10, bottom: 6 }))
             .show(ctx, |ui| {
-                ui.label(RichText::new(self.tab.name().to_uppercase()).size(24.0).family(egui::FontFamily::Name("pixel".into())).color(c_accent()));
-                ui.label(RichText::new(self.tab.blurb().to_lowercase()).color(c_dim()));
+                let sec = self.tab.section();
+                ui.label(RichText::new(crate::i18n::tr(sec.name()).to_uppercase()).size(24.0).family(egui::FontFamily::Name("pixel".into())).color(c_accent()));
+                ui.label(RichText::new(crate::i18n::tr(self.tab.blurb()).to_lowercase()).color(c_dim()));
                 ui.add_space(S2);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("view as").color(c_dim()));
-                    let labels: Vec<&str> = Level::ALL.iter().map(|l| l.name()).collect();
+                    // the tabs of the section (a section with one page has none)
+                    let tabs = sec.tabs();
+                    if tabs.len() > 1 {
+                        let labels: Vec<String> = tabs.iter().map(|t| crate::i18n::tr(t.name()).to_string()).collect();
+                        let refs: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
+                        let cur = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
+                        if let Some(i) = chips(ui, &refs, cur, c_accent()) {
+                            open = Some(tabs[i]);
+                        }
+                        ui.add_space(S4);
+                    }
+                    ui.label(RichText::new(crate::i18n::tr("view as")).color(c_dim()));
+                    let labels: Vec<String> = Level::ALL.iter().map(|l| crate::i18n::tr(l.name()).to_string()).collect();
+                    let refs: Vec<&str> = labels.iter().map(|x| x.as_str()).collect();
                     let cur = Level::ALL.iter().position(|l| *l == self.level).unwrap_or(0);
-                    if let Some(i) = chips(ui, &labels, cur, level_color(self.level)) {
+                    if let Some(i) = chips(ui, &refs, cur, level_color(self.level)) {
                         self.level = Level::ALL[i];
                     }
-                    ui.label(RichText::new(self.level.tagline()).size(12.5).color(c_dim()));
+                    // what the levels mean: on hover, not on a row of its own
+                    ui.label(RichText::new("?").color(c_dim())).on_hover_text(crate::i18n::tr(self.level.tagline()));
                 });
             });
+        if let Some(t) = open {
+            self.open(t);
+        }
     }
 
     fn status_bar(&mut self, ctx: &egui::Context) {
@@ -441,18 +506,29 @@ impl eframe::App for App {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),
                                 Tab::Health => ui::health::show(ui, &mut self.health, self.level),
                                 Tab::Details => ui::details::show(ui, &self.env, &mut self.details, self.level),
-                                Tab::Timeline => ui::timeline::show(ui, &self.env, &mut self.timeline, self.level),
-                                Tab::Investigate => {
-                                    let cx = ui.ctx().clone();
-                                    ui::investigate::show(ui, &self.env, &mut self.invest, &cx, self.level)
+                                Tab::Timeline => {
+                                    ui::history::recording_control(ui, &c, &mut self.hist_ui, &mut self.prefs, &self.env);
+                                    ui::timeline::show(ui, &self.env, &mut self.timeline, self.level)
                                 }
                                 Tab::Hardware => ui::hardware::show(ui, &self.env, self.level),
                                 Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs, self.level),
-                                Tab::Performance => ui::performance::show(ui, &c, &mut self.perf),
-                                Tab::Storage => ui::storage::show(ui, &c, &mut self.storage),
+                                Tab::Performance | Tab::Memory | Tab::Power => ui::performance::show(ui, &c, &mut self.perf, &mut goto),
+                                Tab::Graphics => ui::graphics::show(ui, &c, &mut goto),
+                                Tab::Storage | Tab::Cleanup => {
+                                    ui::storage::show(ui, &c, &mut self.storage);
+                                    ui.add_space(S3);
+                                    let open = std::mem::take(&mut self.cleanup_open);
+                                    let mut h = egui::CollapsingHeader::new(RichText::new(crate::i18n::tr("Free up space")).size(15.0).strong()).id_salt("free_up_space").default_open(false);
+                                    if open {
+                                        h = h.open(Some(true));
+                                    }
+                                    h.show(ui, |ui| ui::cleanup::show(ui, &c, &mut self.cleanup));
+                                }
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),
-                                Tab::Cleanup => ui::cleanup::show(ui, &c, &mut self.cleanup),
-                                Tab::History => ui::history::show(ui, &c, &mut self.hist_ui),
+                                Tab::History => {
+                                    ui::history::recording_control(ui, &c, &mut self.hist_ui, &mut self.prefs, &self.env);
+                                    ui::history::show(ui, &c, &mut self.hist_ui)
+                                }
                                 Tab::Diagnostics => ui::diagnostics::show(ui, &c, &mut self.diag, &mut goto),
                                 _ => {}
                             }
@@ -460,15 +536,37 @@ impl eframe::App for App {
                     }
                 }
             });
+        if std::mem::take(&mut self.hist_ui.goto_settings) {
+            self.open(Tab::Settings);
+        }
+        let mut inv_goto: ui::Goto = None;
+        if self.inv_open {
+            let env = self.env.clone();
+            ui::investigate::window(ctx, &env, &mut self.invest, self.level, &mut self.inv_open, &mut inv_goto);
+        }
+        if let Some(t) = inv_goto {
+            self.open(t);
+        }
         self.why_window(ctx);
         self.toast_overlay(ctx);
         if let Some(t) = goto {
-            self.tab = t;
+            self.open(t);
         }
     }
 }
 
 impl App {
+    /// open a page: its section becomes the active one, and the section remembers the tab it was left on
+    fn open(&mut self, t: Tab) {
+        if t == Tab::Cleanup {
+            self.cleanup_open = true;
+        }
+        let t = t.canonical();
+        self.tab = t;
+        self.last.insert(t.section(), t);
+        if t == Tab::Performance { self.perf.tab = 0 } else if t == Tab::Memory { self.perf.tab = 1 } else if t == Tab::Power { self.perf.tab = 2 }
+    }
+
     fn input<'a>(&'a self, usage: &'a history::DayUsage) -> Option<report::Input<'a>> {
         let snap = self.snap.as_ref()?;
         Some(report::Input { snap, slow: &self.slow, checks: &self.findings, level: self.level, why: self.why.as_ref(), usage, cleanup: self.cleanup.summary(), crashes: &self.slow.crashes })
@@ -483,6 +581,11 @@ impl App {
         let Some(snap) = self.snap.as_ref() else { return };
         match r {
             ui::Req::Why => self.why = Some(why::analyse(snap, &self.slow, &self.hist)),
+            ui::Req::Investigate(id) => {
+                self.inv_open = true;
+                let env = self.env.clone();
+                self.invest.ask(&env, id, ctx);
+            }
             ui::Req::ReportCopy => {
                 let usage = self.usage.recent(7);
                 if let Some(inp) = self.input(&usage) {
@@ -605,7 +708,7 @@ impl App {
             }
         }
         if let Some(t) = goto {
-            self.tab = t;
+            self.open(t);
             self.why = None;
         }
         if !open {

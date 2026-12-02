@@ -24,6 +24,46 @@ fn vendor_of(id: &str) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Integrated,
+    Dedicated,
+}
+
+/// a graphics device described for a person: its name, whether it is the chip inside the processor or a separate card, and what state it is in
+#[derive(Clone, Debug, PartialEq)]
+pub struct Info {
+    pub id: String,
+    pub name: String,
+    pub vendor: &'static str,
+    pub kind: Kind,
+    pub awake: Option<bool>,
+    pub driver: Option<String>,
+}
+
+/// integrated or dedicated: an Intel chip is always in the processor; an NVIDIA chip is always a card; an AMD chip is a card when another graphics device is
+/// also present and it is not the one the firmware booted on, otherwise it is the processor's own graphics
+pub fn kind_of(g: &Gpu, all: &[Gpu]) -> Kind {
+    match g.vendor {
+        "intel" => Kind::Integrated,
+        "nvidia" => Kind::Dedicated,
+        "amd" if all.len() > 1 && !g.boot_vga => Kind::Dedicated,
+        _ => Kind::Integrated,
+    }
+}
+
+pub fn describe(fs: &Fs, pci_ids: &str) -> Vec<Info> {
+    let all = scan(fs);
+    all.iter()
+        .map(|g| {
+            let base = format!("sys/bus/pci/devices/{}", g.pci);
+            let (v, d) = (fs.read(&format!("{base}/vendor")).unwrap_or_default(), fs.read(&format!("{base}/device")).unwrap_or_default());
+            let name = crate::collect::hw::pci_name(pci_ids, &v, &d).map(|(vn, dn)| match dn { Some(dn) => dn, None => format!("{vn} graphics") }).unwrap_or_else(|| format!("{} graphics ({})", match g.vendor { "intel" => "Intel", "nvidia" => "NVIDIA", "amd" => "AMD", _ => "Graphics" }, g.pci));
+            Info { id: format!("gpu.{}", slug(&g.pci)), name, vendor: g.vendor, kind: kind_of(g, &all), awake: g.awake, driver: g.driver.clone() }
+        })
+        .collect()
+}
+
 pub fn scan(fs: &Fs) -> Vec<Gpu> {
     let mut v = vec![];
     for d in fs.list("sys/bus/pci/devices") {
@@ -77,6 +117,12 @@ pub fn collect(fs: &Fs, at: u64) -> Vec<Metric> {
                 // the render clock of the first card that has it (i915: gt_cur_freq_mhz; xe/new i915: gt/gt0/rps_cur_freq_mhz)
                 let card = fs.list(&format!("{dev}/drm")).into_iter().find(|c| c.starts_with("card"));
                 if let Some(c) = card {
+                    for rel in [format!("{dev}/drm/{c}/gt_max_freq_mhz"), format!("{dev}/drm/{c}/gt/gt0/rps_max_freq_mhz")] {
+                        if let Ok(f) = fs.num(&rel) {
+                            v.push(Metric::ok(id("freq_max_mhz"), format!("{name} · highest clock allowed"), f, Unit::Megahertz, "drm gt max freq", at));
+                            break;
+                        }
+                    }
                     for rel in [format!("{dev}/drm/{c}/gt_cur_freq_mhz"), format!("{dev}/drm/{c}/gt/gt0/rps_cur_freq_mhz")] {
                         if let Ok(f) = fs.num(&rel) {
                             v.push(Metric::ok(id("freq_mhz"), format!("{name} · clock"), f, Unit::Megahertz, "drm gt freq", at));
@@ -209,6 +255,32 @@ mod tests {
         assert_eq!(v.iter().find(|m| m.id.ends_with(".vram_total")).unwrap().value, Some(8_589_934_592.0));
         let none = collect(&tree("gpu4", &[]), 1);
         assert!(none.iter().find(|m| m.id == "gpu.dedicated").unwrap().shown().contains("no dedicated"));
+    }
+
+    #[test]
+    fn integrated_and_dedicated_are_told_apart_and_named() {
+        let fs = tree(
+            "gpu5",
+            &[
+                ("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/device", "0xa7a0\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/boot_vga", "1\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/device", "0x28e0\n"),
+            ],
+        );
+        let ids = "8086  Intel Corporation\n\ta7a0  Raptor Lake-P [Iris Xe Graphics]\n10de  NVIDIA Corporation\n\t28e0  AD107M [GeForce RTX 4060 Max-Q / Mobile]\n";
+        let d = describe(&fs, ids);
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].kind, d[0].name.as_str()), (Kind::Integrated, "Raptor Lake-P [Iris Xe Graphics]"));
+        assert_eq!(d[1].kind, Kind::Dedicated);
+        assert!(d[1].name.contains("RTX 4060"));
+        // an AMD chip alone is the processor's graphics; beside another one that did not boot it, it is a card
+        let g = |boot: bool| Gpu { pci: "x".into(), vendor: "amd", driver: None, awake: None, boot_vga: boot };
+        assert_eq!(kind_of(&g(true), &[g(true)]), Kind::Integrated);
+        assert_eq!(kind_of(&g(false), &[g(false), Gpu { vendor: "intel", ..g(true) }]), Kind::Dedicated);
     }
 
     #[test]

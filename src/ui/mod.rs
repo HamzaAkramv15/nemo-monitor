@@ -1,6 +1,7 @@
 pub mod cleanup;
 pub mod diagnostics;
 pub mod details;
+pub mod graphics;
 pub mod health;
 pub mod hardware;
 pub mod investigate;
@@ -73,6 +74,8 @@ pub type Goto = Option<Tab>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Req {
     Why,
+    /// open the answer to one of the investigations ("slow", "hot", "battery", "memory", "disk", "boot", "network", "crash")
+    Investigate(&'static str),
     ReportOpen,
     ReportCopy,
 }

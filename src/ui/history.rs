@@ -31,14 +31,14 @@ pub struct HistoryState {
     range: usize,
     filter: usize,
     msg: Option<(String, Instant, bool)>,
-    confirm: bool,
+    pub goto_settings: bool,
     cache_key: (usize, usize),
     episodes: Vec<Episode>,
 }
 
 impl Default for HistoryState {
     fn default() -> Self {
-        HistoryState { range: 1, filter: 0, msg: None, confirm: false, cache_key: (usize::MAX, 0), episodes: vec![] }
+        HistoryState { range: 1, filter: 0, msg: None, goto_settings: false, cache_key: (usize::MAX, 0), episodes: vec![] }
     }
 }
 
@@ -115,9 +115,6 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     );
     ui.add_space(S2);
 
-    recording_card(ui, c, st);
-    ui.add_space(S2);
-
     // ---------------------------------------------------------- range + data
     let cutoff = history::epoch_now().saturating_sub(range_secs(st.range));
     let v: Vec<&Sample> = c.samples.iter().filter(|s| s.ts >= cutoff).collect();
@@ -147,83 +144,61 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     }
     ui.add_space(S2);
     crashes(ui, c, st);
-    confirm_window(ui.ctx(), st);
 }
 
-fn recording_card(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
-    let level = c.level;
-    let bg = history::collector_running();
+/// The one place that decides whether the monitor keeps a history: one switch, and under it the option to keep recording while the window is closed.
+/// (Settings only has how long to keep it.) Everything the monitor records follows this switch.
+pub fn recording_control(ui: &mut Ui, c: &Ctx, st: &mut HistoryState, prefs: &mut super::prefs::PrefsState, env: &super::Env) {
+    use crate::i18n::tr;
     let installed = history::collector_installed();
+    let bg = history::collector_running();
+    let on = prefs.prefs.record;
     card(ui, |ui| {
-        section(ui, Icon::History, level.pick("Is Nemo Monitor remembering?", "Recording", "Recorder"));
-        let span = match (c.samples.first(), c.samples.last()) {
-            (Some(a), Some(b)) if b.ts > a.ts + 60 => format!("{} of history", level::duration(b.ts - a.ts)),
-            _ => "less than a minute of history".into(),
-        };
+        section(ui, Icon::History, &tr("Recording"));
         ui.horizontal_wrapped(|ui| {
-            status_chip(ui, if bg || installed { crate::diagnostics::Sev::Good } else { crate::diagnostics::Sev::Note }, if bg { "Recording in the background" } else if installed { "Background recording is on" } else { "Recording while Nemo Monitor is open" });
-            dim(ui, if c.samples.is_empty() { "No samples recorded yet".to_string() } else { format!("{} samples · {}", c.samples.len(), span) });
-        });
-        ui.add(egui::Label::new(RichText::new(level.pick(
-            "While Nemo Monitor is closed nothing is recorded. Turn on background recording so you can look back at nights and weekends too.",
-            "Without the background recorder, history only covers the times Nemo Monitor was open.",
-            "Optional LaunchAgent local.tasklens.collector runs `Nemo Monitor --collect` (RunAtLoad, KeepAlive, Nice 10, low-priority I/O) and appends one row per minute.",
-        )).color(c_dim())).wrap());
-        ui.add_space(S1);
-        ui.horizontal(|ui| {
-            if cfg!(target_os = "macos") {
-                if installed {
-                    if btn(ui, "Turn off background recording").clicked() {
-                        st.msg = Some(match history::uninstall_collector() {
-                            Ok(m) => (m, Instant::now(), true),
-                            Err(e) => (e, Instant::now(), false),
-                        });
-                    }
-                } else if primary(ui, "Keep recording in the background...").clicked() {
-                    st.confirm = true;
-                }
+            let (sev, word) = if on && (bg || installed) { (crate::diagnostics::Sev::Good, "Recording, also while this window is closed") } else if on { (crate::diagnostics::Sev::Good, "Recording while this window is open") } else { (crate::diagnostics::Sev::Note, "Not recording") };
+            status_chip(ui, sev, &tr(word));
+            let (readings, events) = env.store.as_ref().and_then(|s| s.lock().ok().map(|g| g.count())).unwrap_or((0, 0));
+            if on && readings > 0 {
+                dim(ui, crate::i18n::trf("{} readings · {} events kept", &[&readings.to_string(), &events.to_string()]));
+            } else if !c.samples.is_empty() {
+                dim(ui, crate::i18n::trf("{} older samples are kept", &[&c.samples.len().to_string()]));
             }
-            if let Some((m, t, ok)) = &st.msg {
-                if t.elapsed().as_secs() < 10 {
-                    ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
-                }
+        });
+        if toggle(ui, &tr("Keep a history of this computer"), on).clicked() {
+            // "not recording" means not recording: turning the switch off also stops the background program, so nothing keeps writing behind the person's back
+            if on && installed {
+                let _ = history::uninstall_collector();
+            }
+            prefs.set_record(!on);
+        }
+        ui.add(egui::Label::new(RichText::new(tr(if on { "Readings and events are written down while this window is open: load, memory, temperatures, battery, disk, the names of the busiest programs, crashes. It stays on this computer; nothing is sent anywhere." } else { "Nothing is being written down. Charts only cover the time since this window opened. Turn this on to look back at yesterday, last night or last week. It stays on this computer; nothing is sent anywhere." })).color(c_dim())).wrap());
+        if on {
+            ui.add_space(S1);
+            if toggle(ui, &tr("Also record while this window is closed"), installed).clicked() {
+                st.msg = Some(if installed {
+                    match history::uninstall_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
+                } else {
+                    match history::install_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
+                });
+            }
+            ui.add(egui::Label::new(RichText::new(tr("A small background program (a systemd user service, started at login, at low priority) writes one reading a minute even when this window is closed, so nights and weekends are covered too. Turn it off here at any time.")).color(c_dim())).wrap());
+        }
+        if let Some((m, t, ok)) = &st.msg {
+            if t.elapsed().as_secs() < 10 {
+                ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            dim(ui, crate::i18n::trf("Kept for {} days.", &[&prefs.prefs.keep_days.to_string()]));
+            if small_btn(ui, tr("Change in Settings")).clicked() {
+                st.goto_settings = true;
             }
         });
     });
+    ui.add_space(S2);
 }
 
-fn confirm_window(ctx: &egui::Context, st: &mut HistoryState) {
-    if !st.confirm {
-        return;
-    }
-    let mut decision = 0;
-    egui::Window::new(RichText::new("Record in the background?").strong()).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        ui.set_width(440.0);
-        ui.add(egui::Label::new("This adds a small helper that starts when you log in and records how busy your computer is once a minute. It uses almost no CPU and stores everything locally.").wrap());
-        ui.add_space(S1);
-        ui.add(egui::Label::new(RichText::new("It is installed as ~/Library/LaunchAgents/local.tasklens.collector.plist. You can turn it off here at any time.").color(c_dim())).wrap());
-        ui.add_space(S2);
-        ui.horizontal(|ui| {
-            if btn(ui, "Cancel").clicked() {
-                decision = 2;
-            }
-            if primary(ui, "Turn on").clicked() {
-                decision = 1;
-            }
-        });
-    });
-    match decision {
-        1 => {
-            st.msg = Some(match history::install_collector() {
-                Ok(m) => (m, Instant::now(), true),
-                Err(e) => (e, Instant::now(), false),
-            });
-            st.confirm = false;
-        }
-        2 => st.confirm = false,
-        _ => {}
-    }
-}
 
 fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
     let mk = |f: &dyn Fn(&Sample) -> f32| -> VecDeque<f32> { v.iter().map(|s| f(s)).collect() };

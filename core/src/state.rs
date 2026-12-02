@@ -4,81 +4,170 @@ use std::collections::VecDeque;
 
 use crate::data::Snapshot;
 
+/// A page of the monitor. The sidebar shows seven sections; several of these pages are tabs inside one section (see `Section`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Overview,
+    Processes,
+    // Performance
+    Performance,
+    Memory,
+    Graphics,
+    Storage,
+    Network,
+    Power,
+    // Startup & Services
+    Startup,
+    // History
+    Timeline,
+    History,
+    // Check-up
+    Diagnostics,
     Health,
     Details,
-    Timeline,
-    Investigate,
+    // This computer
     Hardware,
     Settings,
+    /// not a page of its own: "Free up space" lives inside Storage; opening it opens Storage with that part expanded
+    Cleanup,
+}
+
+/// The seven things a person asks for, in the order of the sidebar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Section {
+    Overview,
     Processes,
     Performance,
     Startup,
-    Storage,
-    Network,
-    Cleanup,
     History,
-    Diagnostics,
+    Checkup,
+    Computer,
+}
+
+impl Section {
+    pub const ALL: [Section; 7] = [Section::Overview, Section::Processes, Section::Performance, Section::Startup, Section::History, Section::Checkup, Section::Computer];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Section::Overview => "Overview",
+            Section::Processes => "Processes",
+            Section::Performance => "Performance",
+            Section::Startup => "Startup & Services",
+            Section::History => "History",
+            Section::Checkup => "Check-up",
+            Section::Computer => "This computer",
+        }
+    }
+
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Section::Overview => "How your computer is doing, right now",
+            Section::Processes => "Everything that is running, and what it is",
+            Section::Performance => "Processor, memory, graphics, storage, network and heat",
+            Section::Startup => "What starts by itself and keeps running",
+            Section::History => "Charts, events and crashes over time",
+            Section::Checkup => "Is anything wrong, and what to do about it",
+            Section::Computer => "What this computer is made of, and the monitor's settings",
+        }
+    }
+
+    /// the tabs inside the section, in order (one entry: no tab bar)
+    pub fn tabs(self) -> &'static [Tab] {
+        match self {
+            Section::Overview => &[Tab::Overview],
+            Section::Processes => &[Tab::Processes],
+            Section::Performance => &[Tab::Performance, Tab::Memory, Tab::Graphics, Tab::Storage, Tab::Network, Tab::Power],
+            Section::Startup => &[Tab::Startup],
+            Section::History => &[Tab::Timeline, Tab::History],
+            Section::Checkup => &[Tab::Diagnostics, Tab::Health, Tab::Details],
+            Section::Computer => &[Tab::Hardware, Tab::Settings],
+        }
+    }
+
+    pub fn home(self) -> Tab {
+        self.tabs()[0]
+    }
 }
 
 impl Tab {
-    pub const ALL: [Tab; 15] = [
-        Tab::Overview,
-        Tab::Health,
-        Tab::Processes,
-        Tab::Performance,
-        Tab::Details,
-        Tab::Timeline,
-        Tab::Investigate,
-        Tab::Startup,
-        Tab::Storage,
-        Tab::Network,
-        Tab::Hardware,
-        Tab::Cleanup,
-        Tab::History,
-        Tab::Diagnostics,
-        Tab::Settings,
-    ];
+    pub fn section(self) -> Section {
+        match self {
+            Tab::Overview => Section::Overview,
+            Tab::Processes => Section::Processes,
+            Tab::Performance | Tab::Memory | Tab::Graphics | Tab::Storage | Tab::Network | Tab::Power | Tab::Cleanup => Section::Performance,
+            Tab::Startup => Section::Startup,
+            Tab::Timeline | Tab::History => Section::History,
+            Tab::Diagnostics | Tab::Health | Tab::Details => Section::Checkup,
+            Tab::Hardware | Tab::Settings => Section::Computer,
+        }
+    }
+
+    /// the page a link to this tab really opens (Cleanup is part of Storage)
+    pub fn canonical(self) -> Tab {
+        if self == Tab::Cleanup { Tab::Storage } else { self }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
-            Tab::Health => "Health",
-            Tab::Details => "Details",
-            Tab::Timeline => "Timeline",
-            Tab::Investigate => "Investigate",
+            Tab::Processes => "Processes",
+            Tab::Performance => "Processor",
+            Tab::Memory => "Memory",
+            Tab::Graphics => "Graphics",
+            Tab::Storage | Tab::Cleanup => "Storage",
+            Tab::Network => "Network",
+            Tab::Power => "Power & heat",
+            Tab::Startup => "Startup & Services",
+            Tab::Timeline => "Charts",
+            Tab::History => "Crashes & events",
+            Tab::Diagnostics => "Summary",
+            Tab::Health => "Desktop",
+            Tab::Details => "Readings",
             Tab::Hardware => "Hardware",
             Tab::Settings => "Settings",
-            Tab::Processes => "Processes",
-            Tab::Performance => "Performance",
-            Tab::Startup => "Startup & Services",
-            Tab::Storage => "Storage",
-            Tab::Network => "Network",
-            Tab::Cleanup => "Cleanup",
-            Tab::History => "History",
-            Tab::Diagnostics => "Diagnostics",
         }
     }
 
     pub fn blurb(self) -> &'static str {
         match self {
             Tab::Overview => "How your computer is doing, right now",
-            Tab::Health => "How the desktop is doing, as the desktop says it",
-            Tab::Details => "Every reading of the machine, with where it comes from",
-            Tab::Timeline => "Readings and events on one axis",
-            Tab::Investigate => "Ask why: slow, hot, battery, memory, disk, start, network, crashes",
-            Tab::Hardware => "What this computer is made of",
-            Tab::Settings => "History, how long to keep it, the network test",
             Tab::Processes => "Everything that is running, and what it is",
-            Tab::Performance => "Processor, memory and power over time",
-            Tab::Startup => "What starts by itself and keeps running",
-            Tab::Storage => "Drives, free space, health and activity",
+            Tab::Performance => "How busy the processor is, and what keeps it busy",
+            Tab::Memory => "How much memory is used, and whether anything waits for it",
+            Tab::Graphics => "The graphics chips: load, memory, heat, and whether the strong one is asleep",
+            Tab::Storage | Tab::Cleanup => "Drives, free space, health and activity",
             Tab::Network => "Who is using your internet connection",
-            Tab::Cleanup => "Find big files, duplicates and safe things to clear",
+            Tab::Power => "Battery, power draw and temperatures",
+            Tab::Startup => "What starts by itself and keeps running",
+            Tab::Timeline => "A reading over time, with what happened during it",
             Tab::History => "What happened while you were away, and why it crashed",
-            Tab::Diagnostics => "A check-up of the whole device",
+            Tab::Diagnostics => "A check-up of the whole computer",
+            Tab::Health => "How the Nemo desktop is doing, as the desktop says it",
+            Tab::Details => "Every reading of the machine, with where it comes from",
+            Tab::Hardware => "What this computer is made of",
+            Tab::Settings => "How long to keep the history, the network test",
+        }
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn every_page_belongs_to_exactly_one_section_and_is_reachable() {
+        let all = [Tab::Overview, Tab::Processes, Tab::Performance, Tab::Memory, Tab::Graphics, Tab::Storage, Tab::Network, Tab::Power, Tab::Startup, Tab::Timeline, Tab::History, Tab::Diagnostics, Tab::Health, Tab::Details, Tab::Hardware, Tab::Settings];
+        for t in all {
+            let n = Section::ALL.iter().filter(|s| s.tabs().contains(&t)).count();
+            assert_eq!(n, 1, "{t:?} is in {n} sections");
+            assert!(t.section().tabs().contains(&t));
+        }
+        assert_eq!(Section::ALL.len(), 7, "the sidebar has seven entries");
+        assert_eq!(Tab::Cleanup.canonical(), Tab::Storage);
+        assert_eq!(Tab::Cleanup.section(), Section::Performance);
+        for s in Section::ALL {
+            assert!(!s.tabs().is_empty());
+            assert_eq!(s.home().section(), s);
         }
     }
 }

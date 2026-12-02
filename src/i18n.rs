@@ -1,0 +1,102 @@
+//! The monitor's language. The choice of language is the one every Nemo program shares (`nemo_px::i18n`, from the desktop's look settings); the labels here are
+//! English, and every other language has a table from the English label (`i18n_ru.rs`, `i18n_pt_br.rs`). A label without a table entry shows in English,
+//! and `NEMO_MONITOR_I18N_AUDIT=1` prints the ones that are missing, so a gap is found by running the app, not by a user.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+pub use nemo_px::i18n::{code, pt_br, set, translated};
+
+static AUDIT: AtomicBool = AtomicBool::new(false);
+static MISSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn ru() -> &'static HashMap<&'static str, &'static str> {
+    static T: OnceLock<HashMap<&str, &str>> = OnceLock::new();
+    T.get_or_init(|| crate::i18n_ru::TABLE.iter().copied().collect())
+}
+
+fn pt() -> &'static HashMap<&'static str, &'static str> {
+    static T: OnceLock<HashMap<&str, &str>> = OnceLock::new();
+    T.get_or_init(|| crate::i18n_pt_br::TABLE.iter().copied().collect())
+}
+
+pub fn audit(on: bool) {
+    AUDIT.store(on, Ordering::Relaxed);
+}
+
+/// the labels that were asked for and have no translation in the current language
+pub fn take_missed() -> Vec<String> {
+    MISSED.lock().map(|mut m| std::mem::take(&mut *m)).unwrap_or_default()
+}
+
+/// translate an English label into the current language; English (and any language without a table) shows the label itself
+pub fn tr(s: &str) -> &str {
+    if s.is_empty() {
+        return s;
+    }
+    let table = match code() {
+        "ru" | "uk" => Some(ru()),
+        _ if pt_br() => Some(pt()),
+        _ => None,
+    };
+    let Some(t) = table else { return s };
+    match t.get(s) {
+        Some(x) => x,
+        None => {
+            if AUDIT.load(Ordering::Relaxed) && s.chars().any(|c| c.is_alphabetic()) {
+                if let Ok(mut m) = MISSED.lock() {
+                    if !m.iter().any(|x| x == s) {
+                        m.push(s.to_string());
+                    }
+                }
+            }
+            s
+        }
+    }
+}
+
+/// translate the English template, then put the values in: `trf("{} of {} in use", &[a, b])`
+pub fn trf(template: &str, args: &[&str]) -> String {
+    let mut out = String::new();
+    let mut it = args.iter();
+    let mut rest = tr(template);
+    while let Some(i) = rest.find("{}") {
+        out.push_str(&rest[..i]);
+        out.push_str(it.next().copied().unwrap_or(""));
+        rest = &rest[i + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn templates_get_their_values() {
+        assert_eq!(trf("{} of {} in use", &["3 GB", "8 GB"]), "3 GB of 8 GB in use");
+        assert_eq!(trf("no values", &[]), "no values");
+    }
+
+    #[test]
+    fn every_table_entry_has_a_translation_and_no_key_repeats() {
+        for (name, t) in [("ru", crate::i18n_ru::TABLE), ("pt-br", crate::i18n_pt_br::TABLE)] {
+            let mut seen = std::collections::HashSet::new();
+            for (k, v) in t {
+                assert!(!v.is_empty(), "{name}: empty translation for {k:?}");
+                assert!(seen.insert(*k), "{name}: duplicate key {k:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_languages_cover_the_same_labels() {
+        let r: std::collections::HashSet<&str> = crate::i18n_ru::TABLE.iter().map(|x| x.0).collect();
+        let p: std::collections::HashSet<&str> = crate::i18n_pt_br::TABLE.iter().map(|x| x.0).collect();
+        let only_ru: Vec<_> = r.difference(&p).collect();
+        let only_pt: Vec<_> = p.difference(&r).collect();
+        assert!(only_ru.is_empty() && only_pt.is_empty(), "missing in pt-br: {only_ru:?}; missing in ru: {only_pt:?}");
+    }
+}

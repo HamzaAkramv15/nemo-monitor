@@ -128,7 +128,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 ui.add_space(S2);
                 ui.horizontal_wrapped(|ui| {
                     if primary(ui, "Why is my computer slow?").clicked() {
-                        crate::ui::request(ui.ctx(), crate::ui::Req::Why);
+                        crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("slow"));
                     }
                     if btn(ui, "Open the full check-up").clicked() {
                         *goto = Some(Tab::Diagnostics);
@@ -145,7 +145,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let cpu = s.cpu_total;
     let mp = mem_pct(c);
 
-    let tile = |ui: &mut Ui, icon: Icon, name: &str, frac: f32, col: Color32, big: &str, line: String, tab: Tab, goto: &mut Goto| {
+    let tile = |ui: &mut Ui, icon: Icon, name: &str, frac: f32, col: Color32, big: &str, line: String, tab: Tab, inv: &'static str, goto: &mut Goto| {
         card(ui, |ui| {
             ui.set_min_height(138.0);
             section(ui, icon, name);
@@ -156,21 +156,26 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     ui.add(egui::Label::new(RichText::new(line).size(15.0)).wrap());
                 });
             });
-            if small_btn(ui, "See more").clicked() {
-                *goto = Some(tab);
-            }
+            ui.horizontal_wrapped(|ui| {
+                if small_btn(ui, "See more").clicked() {
+                    *goto = Some(tab);
+                }
+                if small_btn(ui, "Why?").clicked() {
+                    crate::ui::request(ui.ctx(), crate::ui::Req::Investigate(inv));
+                }
+            });
         });
     };
     ui.columns(2, |cols| {
-        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your computer's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, goto);
-        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} is in use.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), Tab::Performance, goto);
+        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your computer's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, "slow", goto);
+        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} is in use. Memory the system keeps to work faster does not count as used.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), Tab::Memory, "memory", goto);
     });
     ui.add_space(S2);
     ui.columns(2, |cols| {
         let free = disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default();
-        tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} still free on your drive.", free), Tab::Storage, goto);
+        tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} still free on your drive.", free), Tab::Storage, "disk", goto);
         let up = s.net_rx_bps + s.net_tx_bps;
-        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), c_info(), if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { format!("Downloading {}.", level::rate(s.net_rx_bps)) } else { "Hardly any internet traffic right now.".to_string() }, Tab::Network, goto);
+        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), c_info(), if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { format!("Downloading {}.", level::rate(s.net_rx_bps)) } else { "Hardly any internet traffic right now.".to_string() }, Tab::Network, "network", goto);
     });
     ui.add_space(S3);
 
@@ -208,7 +213,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
 
 // ================================================================ TECHNICAL
 
-fn metric_tile(ui: &mut Ui, icon: Icon, name: &str, big: String, sub: String, col: Color32, data: &std::collections::VecDeque<f32>, max: f32, tab: Tab, goto: &mut Goto) {
+fn metric_tile(ui: &mut Ui, icon: Icon, inv: &'static str, name: &str, big: String, sub: String, col: Color32, data: &std::collections::VecDeque<f32>, max: f32, tab: Tab, goto: &mut Goto) {
     card(ui, |ui| {
         section(ui, icon, name);
         ui.label(RichText::new(big).size(28.0).strong().color(col));
@@ -216,9 +221,14 @@ fn metric_tile(ui: &mut Ui, icon: Icon, name: &str, big: String, sub: String, co
         ui.add_space(S1);
         sparkline(ui, data, col, max, 36.0);
         ui.add_space(S1);
-        if small_btn(ui, "Details").clicked() {
-            *goto = Some(tab);
-        }
+        ui.horizontal_wrapped(|ui| {
+            if small_btn(ui, "Details").clicked() {
+                *goto = Some(tab);
+            }
+            if small_btn(ui, "Investigate").clicked() {
+                crate::ui::request(ui.ctx(), crate::ui::Req::Investigate(inv));
+            }
+        });
     });
 }
 
@@ -243,7 +253,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 *goto = Some(Tab::Diagnostics);
             }
             if primary(ui, "Why is my computer slow?").clicked() {
-                crate::ui::request(ui.ctx(), crate::ui::Req::Why);
+                crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("slow"));
             }
         });
     });
@@ -255,20 +265,20 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let mx = History::max_of(&c.hist.net_rx, 100_000.0);
     if ui.available_width() < 640.0 {
         ui.columns(2, |cols| {
-        metric_tile(&mut cols[0], Icon::Cpu, "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
-        metric_tile(&mut cols[1], Icon::Memory, "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
+        metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
+        metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
         });
         ui.add_space(S2);
         ui.columns(2, |cols| {
-        metric_tile(&mut cols[0], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
-        metric_tile(&mut cols[1], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
+        metric_tile(&mut cols[0], Icon::Storage, "disk", "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
+        metric_tile(&mut cols[1], Icon::Network, "network", "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
         });
     } else {
         ui.columns(4, |cols| {
-            metric_tile(&mut cols[0], Icon::Cpu, "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
-            metric_tile(&mut cols[1], Icon::Memory, "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
-            metric_tile(&mut cols[2], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
-            metric_tile(&mut cols[3], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
+            metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
+            metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
+            metric_tile(&mut cols[2], Icon::Storage, "disk", "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
+            metric_tile(&mut cols[3], Icon::Network, "network", "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
         });
     }
     ui.add_space(S3);
@@ -371,7 +381,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 *goto = Some(Tab::Diagnostics);
             }
             if primary(ui, "Why is my computer slow?").clicked() {
-                crate::ui::request(ui.ctx(), crate::ui::Req::Why);
+                crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("slow"));
             }
         });
     });
