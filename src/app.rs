@@ -305,7 +305,7 @@ impl App {
                     ui.add_space(S1);
                     ui.label(RichText::new(crate::i18n::tr("live data from this computer.\nnothing leaves it.")).size(11.5).color(c_faint()));
                     ui.add_space(S1);
-                    ui.label(RichText::new(crate::i18n::tr("keys 1 2 3: level")).size(11.5).color(c_faint()));
+                    ui.label(RichText::new(crate::i18n::tr("keys 1 2 3: level · Alt+1…7: sections")).size(11.5).color(c_faint()));
                 });
             });
         if let Some(t) = open {
@@ -458,12 +458,28 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(500));
         self.screenshot(ctx);
 
+        let mut want: Option<Tab> = None;
         if !ctx.wants_keyboard_input() {
             ctx.input(|i| {
+                // Alt+1..7 open the seven sections, Alt+, the settings; 1 2 3 (alone) pick the level
+                if i.modifiers.alt {
+                    for (n, k) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7].into_iter().enumerate() {
+                        if i.key_pressed(k) {
+                            want = Some(self.last.get(&Section::ALL[n]).copied().unwrap_or(Section::ALL[n].home()));
+                        }
+                    }
+                    if i.key_pressed(egui::Key::Comma) {
+                        want = Some(Tab::Settings);
+                    }
+                } else {
                 if i.key_pressed(egui::Key::Num1) { self.level = Level::Beginner; }
                 if i.key_pressed(egui::Key::Num2) { self.level = Level::Intermediate; }
                 if i.key_pressed(egui::Key::Num3) { self.level = Level::Advanced; }
+                }
             });
+        }
+        if let Some(t) = want {
+            self.open(t);
         }
 
         crate::glossary::window(ctx, self.level);

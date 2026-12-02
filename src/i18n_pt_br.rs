@@ -721,6 +721,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("installed with the system's package manager", "instalado pelo gerenciador de pacotes do sistema"),
     ("is", "está"),
     ("keys 1 2 3: level", "teclas 1 2 3: nível"),
+    ("keys 1 2 3: level · Alt+1…7: sections", "teclas 1 2 3: nível · Alt+1…7: seções"),
     ("large", "grande"),
     ("last pass took", "última passagem levou"),
     ("light", "leve"),
