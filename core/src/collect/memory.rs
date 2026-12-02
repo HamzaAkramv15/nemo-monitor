@@ -16,7 +16,7 @@ pub fn parse_psi(t: &str) -> Vec<(String, f64, f64, f64, f64)> {
     t.lines().filter_map(|l| {
         let mut it = l.split_whitespace();
         let kind = it.next()?.to_string();
-        let mut get = |k: &str| it.clone().find_map(|x| x.strip_prefix(k)).and_then(|x| x.parse::<f64>().ok());
+        let get = |k: &str| it.clone().find_map(|x| x.strip_prefix(k)).and_then(|x| x.parse::<f64>().ok());
         Some((kind, get("avg10=")?, get("avg60=")?, get("avg300=")?, get("total=")?))
     }).collect()
 }

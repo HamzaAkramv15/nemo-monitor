@@ -8,7 +8,7 @@ use eframe::egui::{self, vec2, Color32, RichText, Ui};
 
 use super::{Ctx, Goto};
 use crate::data::ProcInfo;
-use crate::diagnostics::{score, worst, Sev};
+use crate::diagnostics::{worst, Sev};
 use crate::icons::Icon;
 use crate::level::{self, Level};
 use crate::state::{History, Tab};

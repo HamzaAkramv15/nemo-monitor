@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
-use eframe::egui::{self, Align2, Color32, RichText, Ui};
+use eframe::egui::{self, Color32, RichText, Ui};
 
 use super::Ctx;
 use crate::data::CrashKind;

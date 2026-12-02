@@ -924,14 +924,6 @@ fn read_startup() -> Vec<StartupItem> {
     }
 }
 
-fn read_startup_linux() -> Vec<StartupItem> {
-    let Some(txt) = run("systemctl", &["list-unit-files", "--type=service", "--state=enabled", "--no-legend", "--no-pager"]) else { return vec![] };
-    txt.lines()
-        .filter_map(|l| l.split_whitespace().next())
-        .map(|name| StartupItem { label: name.to_string(), program: String::new(), path: format!("/etc/systemd/system ({})", name), scope: "System service (systemd)".into(), run_at_load: true, ..Default::default() })
-        .collect()
-}
-
 fn read_startup_windows() -> Vec<StartupItem> {
     let mut items = Vec::new();
     for (hive, scope) in [("HKCU", "Your login (Run key)"), ("HKLM", "Every user login (Run key)")] {

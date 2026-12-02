@@ -272,7 +272,7 @@ pub fn heat_strip(ui: &mut Ui, values: &[f32]) {
 pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     let c = rect.center();
-    let r = size * 0.42;
+    let _r = size * 0.42;
         let start = std::f32::consts::PI * 0.75;
     let sweep = std::f32::consts::PI * 1.5;
     // a segmented ring of smooth, anti-aliased sectors: the same cells as the other Nemo gauges (equal segments, equal gaps), but crisp at any size and scale.

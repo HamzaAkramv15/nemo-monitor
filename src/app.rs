@@ -56,27 +56,6 @@ pub struct App {
     shot: Option<(String, std::time::Instant, bool)>,
 }
 
-fn tab_icon(t: Tab) -> Icon {
-    match t {
-        Tab::Overview => Icon::Overview,
-        Tab::Processes => Icon::Processes,
-        Tab::Performance => Icon::Performance,
-        Tab::Memory => Icon::Memory,
-        Tab::Graphics => Icon::Cpu,
-        Tab::Power => Icon::Battery,
-        Tab::Startup => Icon::Startup,
-        Tab::Storage | Tab::Cleanup => Icon::Storage,
-        Tab::Network => Icon::Network,
-        Tab::Timeline => Icon::Timeline,
-        Tab::History => Icon::History,
-        Tab::Diagnostics => Icon::Diagnostics,
-        Tab::Health => Icon::Health,
-        Tab::Details => Icon::Details,
-        Tab::Hardware => Icon::Hardware,
-        Tab::Settings => Icon::Settings,
-    }
-}
-
 /// the icon of a section in the sidebar
 fn section_icon(sec: Section) -> Icon {
     match sec {

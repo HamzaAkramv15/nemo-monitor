@@ -236,7 +236,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
 
     // ------------------------------------------------------------------ memory
     let mem_pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
-    let swap_gb = s.swap_used as f32 / 1_073_741_824.0;
+    let _swap_gb = s.swap_used as f32 / 1_073_741_824.0;
     let compressed = slow.vm.as_ref().map(|v| v.compressed * v.page_size).unwrap_or(0);
     let offenders = top_by(s, |p| p.mem as f64, &|x| bytes(x as u64), 4);
     let top_mem = offenders.first().map(|(a, v)| format!("{} ({})", a, v)).unwrap_or_default();

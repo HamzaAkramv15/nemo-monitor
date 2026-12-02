@@ -8,10 +8,10 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use eframe::egui::{self, vec2, Color32, RichText, Ui};
+use eframe::egui::{self, vec2, RichText, Ui};
 
 use super::{Ctx, Goto};
-use crate::diagnostics::{score, worst, worst_in, Cat, Check, Metric, Sev, Thresholds};
+use crate::diagnostics::{worst_in, Cat, Check, Metric, Sev, Thresholds};
 use crate::icons::{self, Icon};
 use crate::level::{self, Level};
 use crate::state::History;
@@ -62,15 +62,6 @@ impl DiagState {
     }
 }
 
-fn health_word(score: u32) -> (&'static str, Color32) {
-    match score {
-        90..=100 => ("Great", c_good()),
-        75..=89 => ("Good", c_good()),
-        55..=74 => ("Fair", c_warn()),
-        _ => ("Poor", c_bad()),
-    }
-}
-
 fn sev_word_plain(s: Sev) -> &'static str {
     match s {
         Sev::Good => "All good",
@@ -116,7 +107,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     let v = crate::diagnostics::verdict(c.findings);
     let sc = v.score;
     let (word, col) = (v.word, sev_color(v.sev));
-    let w = v.sev;
+    let _w = v.sev;
     let todo: Vec<&Check> = {
         let mut v: Vec<&Check> = c.findings.iter().filter(|x| x.sev >= Sev::Warn).collect();
         v.sort_by(|a, b| b.sev.cmp(&a.sev));

@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, vec2, Align2, Color32, RichText, Ui};
+use eframe::egui::{self, Align2, Color32, RichText, Ui};
 
 use super::Ctx;
 use crate::data::ProcInfo;

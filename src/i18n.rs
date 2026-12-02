@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-pub use nemo_px::i18n::{code, pt_br, set, translated};
+pub use nemo_px::i18n::{code, pt_br, set};
 
 static AUDIT: AtomicBool = AtomicBool::new(false);
 static MISSED: Mutex<Vec<String>> = Mutex::new(Vec::new());

@@ -50,10 +50,6 @@ fn owner(it: &crate::data::StartupItem) -> &'static str {
     knowledge::vendor(&it.label)
 }
 
-fn is_system(it: &crate::data::StartupItem) -> bool {
-    start_kind(it) == StartKind::System
-}
-
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
     let level = c.level;
     about(
