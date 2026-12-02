@@ -209,7 +209,7 @@ fn processes(ui: &mut Ui, m: &mut M, x: i32, y: i32, w: i32) -> i32 {
     let mut list = vec![B::Hi("term", format!("{} processes · bar = share of the processor and of memory", by.len()))];
     for p in by.iter().take(40) {
         let sel = m.sel == Some(p.pid as usize);
-        list.push(B::Proc(format!("{} ({})", p.name, p.pid), p.cpu, level::bytes_words(p.mem), (p.mem as f32 / s.mem_total.max(1) as f32 * 8.0).min(1.0), Act::Pick(p.pid as usize), sel));
+        list.push(B::Proc(format!("{} ({})", p.name, p.pid), p.cpu, metric::bytes(p.mem as f64), (p.mem as f32 / s.mem_total.max(1) as f32 * 8.0).min(1.0), Act::Pick(p.pid as usize), sel));
     }
     let mut cards = vec![];
     if let Some(p) = m.sel.and_then(|pid| s.procs.iter().find(|p| p.pid as usize == pid)) {
