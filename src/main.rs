@@ -50,8 +50,8 @@ fn main() -> eframe::Result {
             .with_app_id("nemo-monitor")
             .with_decorations(false)
             .with_transparent(true)
-            .with_inner_size([1100.0, 720.0])
-            .with_min_inner_size([900.0, 600.0]),
+            .with_inner_size(std::env::var("NEMO_MONITOR_SIZE").ok().and_then(|v| { let (w, h) = v.split_once('x')?; Some([w.parse().ok()?, h.parse().ok()?]) }).unwrap_or([1000.0, 700.0]))
+            .with_min_inner_size([560.0, 420.0]),
         ..Default::default()
     };
     eframe::run_native("Nemo Monitor", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))

@@ -127,11 +127,11 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 ui.add_space(S2);
                 ui.horizontal(|ui| {
                     status_icon(ui, w, 26.0);
-                    ui.label(RichText::new(head).size(26.0).strong());
+                    ui.add(egui::Label::new(RichText::new(head).size(if ui.available_width() < 420.0 { 20.0 } else { 26.0 }).strong()).wrap());
                 });
-                ui.label(RichText::new(sub).size(15.0).color(c_dim()));
+                ui.add(egui::Label::new(RichText::new(sub).size(15.0).color(c_dim())).wrap());
                 ui.add_space(S2);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if primary(ui, "Why is my computer slow?").clicked() {
                         crate::ui::request(ui.ctx(), crate::ui::Req::Why);
                     }
@@ -233,24 +233,23 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let sc = score(c.findings);
     let att = c.findings.iter().filter(|x| x.sev >= Sev::Warn).count();
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             status_icon(ui, w, 30.0);
             ui.vertical(|ui| {
                 ui.label(RichText::new(match w { Sev::Good => "System healthy", Sev::Note => "System fine, minor notes", Sev::Warn => "Attention needed", Sev::Bad => "Problem detected" }).size(20.0).strong());
-                dim(ui, format!("{} checks run, {} outside normal range. Uptime {}.", c.findings.len(), att, level::duration(s.uptime)));
+                ui.add(egui::Label::new(RichText::new(format!("{} checks run, {} outside normal range. Uptime {}.", c.findings.len(), att, level::duration(s.uptime))).color(c_dim())).wrap());
             });
-            ui.add_space(S5);
+            ui.add_space(S3);
             stat(ui, "Health score", &format!("{} / 100", sc), if sc >= 75 { c_good() } else if sc >= 55 { c_warn() } else { c_bad() });
-            ui.vertical(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if btn(ui, "Open Diagnostics").clicked() {
-                        *goto = Some(Tab::Diagnostics);
-                    }
-                    if primary(ui, "Why is my computer slow?").clicked() {
-                        crate::ui::request(ui.ctx(), crate::ui::Req::Why);
-                    }
-                });
-            });
+        });
+        ui.add_space(S2);
+        ui.horizontal_wrapped(|ui| {
+            if btn(ui, "Open Diagnostics").clicked() {
+                *goto = Some(Tab::Diagnostics);
+            }
+            if primary(ui, "Why is my computer slow?").clicked() {
+                crate::ui::request(ui.ctx(), crate::ui::Req::Why);
+            }
         });
     });
     ui.add_space(S3);
@@ -259,12 +258,24 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let disk = root_disk(c);
     let du = disk.map(|d| 100.0 - d.avail as f32 * 100.0 / d.total.max(1) as f32).unwrap_or(0.0);
     let mx = History::max_of(&c.hist.net_rx, 100_000.0);
-    ui.columns(4, |cols| {
+    if ui.available_width() < 640.0 {
+        ui.columns(2, |cols| {
         metric_tile(&mut cols[0], Icon::Cpu, "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
         metric_tile(&mut cols[1], Icon::Memory, "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
-        metric_tile(&mut cols[2], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
-        metric_tile(&mut cols[3], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
-    });
+        });
+        ui.add_space(S2);
+        ui.columns(2, |cols| {
+        metric_tile(&mut cols[0], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
+        metric_tile(&mut cols[1], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
+        });
+    } else {
+        ui.columns(4, |cols| {
+            metric_tile(&mut cols[0], Icon::Cpu, "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
+            metric_tile(&mut cols[1], Icon::Memory, "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), load_color(mp, 75.0, 90.0), &c.hist.mem, 100.0, Tab::Performance, goto);
+            metric_tile(&mut cols[2], Icon::Storage, "Storage", format!("{:.0}% used", du), disk.map(|d| format!("{} free", level::bytes(d.avail))).unwrap_or_default(), load_color(du, 82.0, 92.0), &c.hist.disk_w, History::max_of(&c.hist.disk_w, 1e6), Tab::Storage, goto);
+            metric_tile(&mut cols[3], Icon::Network, "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
+        });
+    }
     ui.add_space(S3);
 
     ui.columns(2, |cols| {
@@ -358,16 +369,15 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             stat(ui, "Threads", &s.procs.iter().map(|p| p.threads).sum::<u32>().to_string(), c_text());
             stat(ui, "Uptime", &level::duration(s.uptime), c_text());
             stat(ui, "Swap", &level::bytes(s.swap_used), c_text());
-            ui.vertical(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if btn(ui, "Diagnostics console").clicked() {
-                        *goto = Some(Tab::Diagnostics);
-                    }
-                    if primary(ui, "Why is my computer slow?").clicked() {
-                        crate::ui::request(ui.ctx(), crate::ui::Req::Why);
-                    }
-                });
-            });
+        });
+        ui.add_space(S2);
+        ui.horizontal_wrapped(|ui| {
+            if btn(ui, "Diagnostics console").clicked() {
+                *goto = Some(Tab::Diagnostics);
+            }
+            if primary(ui, "Why is my computer slow?").clicked() {
+                crate::ui::request(ui.ctx(), crate::ui::Req::Why);
+            }
         });
     });
     ui.add_space(S3);

@@ -426,7 +426,13 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
 }
 
 pub fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
+    // in a wrapping row a block that does not fit goes to the next line whole, instead of being squeezed to one letter per line
+    let need = ui.painter().layout_no_wrap(value.to_string(), FontId::proportional(20.0), color).size().x.max(ui.painter().layout_no_wrap(label.to_lowercase(), FontId::proportional(12.0), color).size().x) + 4.0;
+    if ui.layout().is_horizontal() && ui.available_width() < need {
+        ui.end_row();
+    }
     ui.vertical(|ui| {
+        ui.set_min_width(need);
         ui.spacing_mut().item_spacing.y = 2.0;
         term_label(ui, RichText::new(label.to_lowercase()).size(12.0).color(c_dim()), label);
         ui.label(RichText::new(value).size(20.0).color(color).strong());

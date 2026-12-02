@@ -237,8 +237,10 @@ impl App {
 
     fn sidebar(&mut self, ctx: &egui::Context) {
         let attention = self.findings.iter().filter(|f| f.sev >= Sev::Warn).count();
+        // a narrow window gets an icon-only sidebar (the names are in the hover text), so the page keeps its room
+        let compact = ctx.screen_rect().width() < 820.0;
         egui::SidePanel::left("nav")
-            .exact_width(168.0)
+            .exact_width(if compact { 52.0 } else { 168.0 })
             .resizable(false)
             .frame(Frame::new().fill(c_sidebar()).inner_margin(Margin { left: 8, right: 8, top: 10, bottom: 10 }).stroke(Stroke::new(1.0_f32, c_border())))
             .show(ctx, |ui| {
@@ -252,11 +254,14 @@ impl App {
                         ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c_card());
                     }
                     let col = if sel { c_text() } else { c_dim() };
-                    icons::square(ui.painter(), rect.left_center() + vec2(15.0, 0.0), 16.0, tab_icon(t), if sel { c_text() } else { c_dim() });
-                    ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, t.name().to_lowercase(), FontId::proportional(13.0), col);
+                    icons::square(ui.painter(), if compact { rect.center() } else { rect.left_center() + vec2(15.0, 0.0) }, 16.0, tab_icon(t), if sel { c_text() } else { c_dim() });
+                    if !compact {
+                        ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, t.name().to_lowercase(), FontId::proportional(13.0), col);
+                    }
+                    let resp = if compact { resp.on_hover_text(t.name()) } else { resp };
                     if t == Tab::Diagnostics && attention > 0 {
                         let worst = if self.findings.iter().any(|f| f.sev == Sev::Bad) { c_bad() } else { c_warn() };
-                        let c = rect.right_center() - vec2(14.0, 0.0);
+                        let c = if compact { rect.right_top() + vec2(-8.0, 8.0) } else { rect.right_center() - vec2(14.0, 0.0) };
                         ui.painter().rect_filled(Rect::from_center_size(c, vec2(16.0, 16.0)), CornerRadius::ZERO, worst);
                         ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.0), c_on_accent());
                     }
@@ -267,6 +272,9 @@ impl App {
                     ui.add_space(2.0);
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    if compact {
+                        return;
+                    }
                     ui.add_space(S1);
                     ui.label(RichText::new("live data from this computer.\nnothing leaves it.").size(11.5).color(c_faint()));
                     ui.add_space(S1);
@@ -358,6 +366,10 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if std::env::var("NEMO_MONITOR_DEBUG").is_ok() {
+            let r = ctx.screen_rect();
+            ctx.debug_painter().text(egui::pos2(300.0, 4.0), egui::Align2::LEFT_TOP, format!("screen {:.0}x{:.0} ppp {:.2} native {:?}", r.width(), r.height(), ctx.pixels_per_point(), ctx.input(|i| i.viewport().inner_rect.map(|r| (r.width(), r.height())))), egui::FontId::monospace(12.0), egui::Color32::YELLOW);
+        }
         // the desktop's colours, corners or glass changed (settings → colour): read them again without a restart
         let stamp = style_stamp();
         if stamp != self.style_stamp {
@@ -423,7 +435,7 @@ impl eframe::App for App {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
                     Tab::Startup => ui::startup::show(ui, &c, &mut self.start),
                     other => {
-                        egui::ScrollArea::vertical().id_salt(other.name()).auto_shrink([false, false]).show(ui, |ui| {
+                        egui::ScrollArea::both().id_salt(other.name()).auto_shrink([false, false]).show(ui, |ui| {
                             ui.set_width(ui.available_width() - 6.0);
                             match other {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),
