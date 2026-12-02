@@ -105,7 +105,8 @@ pub fn battery_health(b: &mut Battery) {
 pub fn parse_lsblk(json: &str, root_source: &str) -> Option<DriveHealth> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let devs = v.get("blockdevices")?.as_array()?;
-    let want = root_source.rsplit('/').next().unwrap_or(root_source);
+    // `findmnt` names a btrfs subvolume root like /dev/nvme0n1p7[/root]: the device is what comes before the bracket
+    let want = root_source.split('[').next().unwrap_or(root_source).rsplit('/').next().unwrap_or(root_source);
     // the disk is the top-level device that is, or contains, the root device
     fn has(d: &serde_json::Value, want: &str) -> bool {
         d.get("name").and_then(|x| x.as_str()) == Some(want) || d.get("children").and_then(|c| c.as_array()).is_some_and(|c| c.iter().any(|x| has(x, want)))
@@ -406,6 +407,15 @@ mod tests {
         assert_eq!(battery_wear(40_000, 50_000), Some(80));
         assert_eq!(battery_wear(0, 50_000), None);
         assert_eq!(battery_wear(60_000, 50_000), Some(100), "a battery that reports more than its design is capped");
+    }
+
+    #[test]
+    fn a_btrfs_subvolume_root_names_its_device_before_the_bracket() {
+        // this laptop: `findmnt -no SOURCE /` prints /dev/nvme0n1p7[/root]; the drive used to be missed (the page said "no drive information")
+        let j = r#"{"blockdevices":[{"name":"nvme0n1","model":"SAMSUNG MZVMA1T0HCLD-00BTW","tran":"nvme","rota":false,"size":1024209543168,"type":"disk","children":[{"name":"nvme0n1p7"}]}]}"#;
+        let d = parse_lsblk(j, "/dev/nvme0n1p7[/root]").unwrap();
+        assert_eq!((d.device.as_str(), d.solid_state), ("/dev/nvme0n1", Some(true)));
+        assert!(parse_lsblk(j, "/dev/nvme0n1p7").is_some(), "a plain device still works");
     }
 
     #[test]

@@ -341,6 +341,10 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
         let mut dr = 0u64;
         let mut dw = 0u64;
         for (pid, p) in sys.processes() {
+            // sysinfo also lists every thread of every process as a process on Linux: the list is of programs, not of their threads (ps -e agrees)
+            if p.thread_kind().is_some() {
+                continue;
+            }
             let name = p.name().to_string_lossy().into_owned();
             let exe = p.exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
             let cmd = p
@@ -977,4 +981,24 @@ fn read_startup_macos() -> Vec<StartupItem> {
     }
     items.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
     items
+}
+
+#[cfg(test)]
+mod thread_tests {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+    /// the filter the collector applies: sysinfo lists threads as processes on Linux, and a page of 1,882 "processes" (ps -e says 461) is wrong
+    #[test]
+    fn threads_are_told_from_programs() {
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let all = sys.processes().len();
+        let programs = sys.processes().values().filter(|p| p.thread_kind().is_none()).count();
+        assert!(programs >= 1, "at least this test is a program");
+        assert!(programs <= all);
+        if cfg!(target_os = "linux") && all > 50 {
+            // on a real machine most of what sysinfo lists are threads
+            assert!(programs < all, "{programs} of {all}: nothing was filtered");
+        }
+    }
 }
