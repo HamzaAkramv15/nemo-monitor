@@ -249,14 +249,17 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
     let r = size * 0.42;
         let start = std::f32::consts::PI * 0.75;
     let sweep = std::f32::consts::PI * 1.5;
-    let n = 28usize;
+    // a ring of whole-pixel squares: dense enough to read as one band, every square snapped to the pixel grid so no edge is half-covered
+    let n = (size * 0.9) as usize;
     let f = frac.clamp(0.0, 1.0);
     let on = (f * n as f32).round() as usize;
-    let side = (size * 0.075).max(3.0);
+    let side = (size * 0.07).round().max(4.0);
+    let snap = |v: f32| v.round();
     for k in 0..n {
         let a = start + sweep * (k as f32 + 0.5) / n as f32;
-        let pos = pos2(c.x + r * a.cos(), c.y + r * a.sin());
-        ui.painter().rect_filled(Rect::from_center_size(pos, vec2(side, side)), CornerRadius::ZERO, if k < on { color } else { c_raised() });
+        let pos = pos2(snap(c.x + r * a.cos()), snap(c.y + r * a.sin()));
+        let col = if k < on { color } else { c_raised() };
+        ui.painter().rect_filled(Rect::from_min_size(pos2(pos.x - (side / 2.0).floor(), pos.y - (side / 2.0).floor()), vec2(side, side)), CornerRadius::ZERO, col);
     }
     let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
     ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
