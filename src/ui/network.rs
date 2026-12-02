@@ -39,7 +39,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
         "Your connection",
         "This shows how much data is coming into and going out of your computer, and which apps are using the internet. Downloading brings data in; uploading (like sending a photo or backing up) sends it out.",
         "Rates are summed over your active network interfaces (Wi-Fi, Ethernet). The connections list shows which process has an open link to which remote address and what kind of service it is, based on the port.",
-        "Interface counters from getifaddrs (bytes, errors) differenced each second; connections from lsof -i (TCP states, UDP sockets, listeners). Remote hosts are shown as IPs; no reverse DNS is performed.",
+        "Interface counters (/sys/class/net, bytes and errors) differenced each second; connections from the socket table (TCP states, UDP sockets, listeners). Remote hosts are shown as IPs; no reverse DNS is performed.",
     );
     ui.add_space(8.0);
 
@@ -67,7 +67,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     card(ui, |ui| {
         title(ui, level.pick("Is my internet working?", "Connection test", "TCP connect latency"));
         ui.horizontal(|ui| {
-            if ui.add_enabled(!st.probing, egui::Button::new("Run test")).clicked() {
+            if ui.add_enabled(!st.probing, egui::Button::new(crate::i18n::tr("Run test"))).clicked() {
                 st.probing = true;
                 *st.probe.lock().unwrap() = None;
                 let slot = st.probe.clone();
@@ -157,7 +157,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
         let mut apps: Vec<(String, Vec<&crate::data::Conn>)> = by.into_iter().collect();
         apps.sort_by_key(|(_, v)| std::cmp::Reverse(v.iter().filter(|c| c.state == "ESTABLISHED").count()));
         if apps.is_empty() {
-            dim(ui, "No open connections were visible. lsof only shows processes you own unless run with admin rights.");
+            dim(ui, "No open connections were visible. Only your own processes can be listed without administrator rights.");
         }
         for (name, conns) in apps.iter().take(if level == Level::Beginner { 8 } else { 30 }) {
             let est = conns.iter().filter(|c| c.state == "ESTABLISHED").count();
@@ -211,9 +211,9 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     card(ui, |ui| {
         section(ui, Icon::Performance, "Throughput statistics");
         columns(ui, 2, |cols| {
-            cols[0].label(RichText::new("Receive").strong());
+            cols[0].label(RichText::new(crate::i18n::tr("Receive")).strong());
             stats_row(&mut cols[0], &c.hist.net_rx, st.window, &|v| level::bits_rate(v as u64));
-            cols[1].label(RichText::new("Transmit").strong());
+            cols[1].label(RichText::new(crate::i18n::tr("Transmit")).strong());
             stats_row(&mut cols[1], &c.hist.net_tx, st.window, &|v| level::bits_rate(v as u64));
         });
     });
@@ -244,8 +244,8 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
     card(ui, |ui| {
         section(ui, Icon::Processes, "Sockets");
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut st.filter).hint_text("Filter by process, address, state").desired_width(300.0));
-            dim(ui, format!("{} sockets from lsof (your own processes; others need admin rights)", c.slow.conns.len()));
+            ui.add(egui::TextEdit::singleline(&mut st.filter).hint_text(crate::i18n::tr("Filter by process, address, state")).desired_width(300.0));
+            dim(ui, format!("{} sockets (your own processes; others need administrator rights)", c.slow.conns.len()));
         });
         ui.add_space(S1);
         let q = st.filter.to_lowercase();

@@ -26,7 +26,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
         "Your drives",
         "This is where all your files live. Two things matter: is there enough free space, and is the drive healthy? A nearly full drive makes the computer slow. 'Reading' and 'writing' show how busy the drive is right now.",
         "Each volume shows used and free space. Health comes from S.M.A.R.T., a self-test built into the drive. Read/write rates are the bytes per second apps are moving to and from the drive.",
-        "Volumes from statfs via sysinfo (APFS volumes share one container, so free space is shared). Health = diskutil SMARTStatus. I/O is the sum of per-process proc_pid_rusage disk counters, so it reflects app activity, not raw device throughput. Wear and temperature need smartmontools.",
+        "Volumes from statfs via sysinfo (subvolumes of one btrfs filesystem share their free space). Health = S.M.A.R.T. when it can be read. I/O is the sum of the per-process disk counters, so it reflects app activity, not raw device throughput. Wear and temperature need smartmontools.",
     );
     ui.add_space(8.0);
 
@@ -45,8 +45,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
             });
             ui.add(egui::Label::new(level.pick(
                 if ok { "The system ran the drive's built-in self-check and it passed. No action needed." } else if unknown { "The system cannot read this drive's health report. That is normal for some drives and does not mean it is broken." } else { "The system says this drive may fail soon. Back up your files right away." },
-                if ok { "S.M.A.R.T. status is 'Verified': the drive reports no failing attributes." } else if unknown { "S.M.A.R.T. is not available through the system for this drive (common for some external or Apple-integrated SSDs)." } else { "S.M.A.R.T. reports a failing attribute. Back up and plan a replacement." },
-                &format!("diskutil SMARTStatus = \"{}\". A pass only means no threshold has been crossed; it does not expose wear (percentage used) or media errors.", d.smart),
+                if ok { "S.M.A.R.T. status is 'Verified': the drive reports no failing attributes." } else if unknown { "S.M.A.R.T. is not available through the system for this drive (common for external drives and for reading it without administrator rights)." } else { "S.M.A.R.T. reports a failing attribute. Back up and plan a replacement." },
+                &format!("S.M.A.R.T. status = \"{}\". A pass only means no threshold has been crossed; it does not expose wear (percentage used) or media errors.", d.smart),
             )).wrap());
             if level != Level::Beginner {
                 ui.add_space(4.0);
@@ -173,18 +173,18 @@ fn storage_advanced(ui: &mut Ui, c: &Ctx, st: &mut StorageState) {
                 ui.end_row();
             }
         });
-        dim(ui, "APFS volumes in one container share a single pool of free space; purgeable space (snapshots, caches) is reclaimed on demand and not counted as free.");
+        dim(ui, "Subvolumes of one btrfs filesystem share a single pool of free space; snapshots hold the old data of deleted files until they are removed.");
     });
     ui.add_space(S3);
     card(ui, |ui| {
         section(ui, Icon::Performance, "Throughput statistics");
         columns(ui, 2, |cols| {
-            cols[0].label(RichText::new("Read").strong());
+            cols[0].label(RichText::new(crate::i18n::tr("Read")).strong());
             stats_row(&mut cols[0], &c.hist.disk_r, st.window, &|v| level::rate(v as u64));
-            cols[1].label(RichText::new("Write").strong());
+            cols[1].label(RichText::new(crate::i18n::tr("Write")).strong());
             stats_row(&mut cols[1], &c.hist.disk_w, st.window, &|v| level::rate(v as u64));
         });
-        dim(ui, "Counters are summed from per-process proc_pid_rusage deltas each second; they include page-cache traffic and exclude kernel-internal I/O (APFS metadata, swap).");
+        dim(ui, "Counters are summed from the per-process disk counters each second; they include page-cache traffic and exclude kernel-internal I/O (file system metadata, swap).");
     });
     ui.add_space(S3);
     columns(ui, 2, |cols| {

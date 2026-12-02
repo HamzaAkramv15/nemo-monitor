@@ -92,6 +92,8 @@ fn pal() -> Palette {
 /// read the desktop's style files again (also when the palette changed while the monitor was open)
 pub fn reload() {
     let look = nemo_px::look::Look::load("monitor");
+    // the language of the desktop (NEMO_MONITOR_LANG overrides it, for testing)
+    crate::i18n::set(&std::env::var("NEMO_MONITOR_LANG").unwrap_or_else(|_| look.lang.clone()));
     if let Ok(mut g) = PAL.write() {
         *g = Some(palette_from(&look));
     }

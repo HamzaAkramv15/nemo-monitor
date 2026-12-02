@@ -81,10 +81,10 @@ fn sev_word_plain(s: Sev) -> &'static str {
 }
 
 fn actions(ui: &mut Ui, _c: &Ctx, _st: &mut DiagState) {
-    if primary(ui, "Open report").on_hover_text("Creates a clean, printable report, saves it in Downloads and opens it in your browser").clicked() {
+    if primary(ui, "Open report").on_hover_text(crate::i18n::tr("Creates a clean, printable report, saves it in Downloads and opens it in your browser")).clicked() {
         super::request(ui.ctx(), super::Req::ReportOpen);
     }
-    if btn(ui, "Copy summary").on_hover_text("Copies a tidy plain-text version you can paste into an email or support ticket").clicked() {
+    if btn(ui, "Copy summary").on_hover_text(crate::i18n::tr("Copies a tidy plain-text version you can paste into an email or support ticket")).clicked() {
         super::request(ui.ctx(), super::Req::ReportCopy);
     }
     if btn(ui, "Why is my computer slow?").clicked() {
@@ -129,7 +129,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             ui.add_space(S4);
             ui.vertical(|ui| {
                 ui.add_space(S2);
-                ui.add(egui::Label::new(RichText::new(v.head).size(22.0).strong()).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(v.head)).size(22.0).strong()).wrap());
                 ui.add(egui::Label::new(RichText::new(match todo.len() {
                     0 => "We checked your speed, memory, storage, battery, internet and more. Nothing needs your attention.".to_string(),
                     1 => "We checked everything. There is 1 thing worth doing - it is listed below.".to_string(),
@@ -151,7 +151,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         if todo.is_empty() {
             ui.horizontal(|ui| {
                 status_icon(ui, Sev::Good, 22.0);
-                ui.label(RichText::new("Nothing right now. Come back any time - this page updates by itself.").size(15.0));
+                ui.label(RichText::new(crate::i18n::tr("Nothing right now. Come back any time - this page updates by itself.")).size(15.0));
             });
         }
         for (i, ch) in todo.iter().enumerate() {
@@ -164,10 +164,10 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, (i + 1).to_string(), egui::FontId::proportional(14.0), sev_color(ch.sev));
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&ch.title).size(16.0).strong());
+                            ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(16.0).strong());
                             status_chip(ui, ch.sev, sev_word_plain(ch.sev));
                         });
-                        ui.add(egui::Label::new(RichText::new(&ch.b).color(c_text())).wrap());
+                        ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.b)).color(c_text())).wrap());
                         if !ch.steps.is_empty() {
                             ui.add_space(S1);
                             for (n, s) in ch.steps.iter().enumerate() {
@@ -199,12 +199,12 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             for ch in c.findings.iter().filter(|x| x.cat == cat) {
                 ui.horizontal(|ui| {
                     status_icon(ui, ch.sev, 18.0);
-                    ui.label(RichText::new(&ch.title).strong());
+                    ui.label(RichText::new(crate::i18n::tr(&ch.title)).strong());
                 });
-                ui.add(egui::Label::new(RichText::new(&ch.b).color(c_dim())).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.b)).color(c_dim())).wrap());
                 if ch.sev != Sev::Good {
                     for step in ch.steps.iter().take(3) {
-                        ui.add(egui::Label::new(format!("   \u{2022}  {step}")).wrap());
+                        ui.add(egui::Label::new(format!("   \u{2022}  {}", crate::i18n::tr(step))).wrap());
                     }
                     if let Some(t) = ch.tab {
                         if small_btn(ui, format!("Show me in {}", t.name())).clicked() {
@@ -220,7 +220,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         });
         ui.add_space(S3);
     }
-    ui.label(RichText::new("Everything we checked").size(16.0).strong());
+    ui.label(RichText::new(crate::i18n::tr("Everything we checked")).size(16.0).strong());
     ui.add_space(S1);
     // as many tiles per row as fit (about 200 points each): a narrow window gets two or one
     let per = ((ui.available_width() / 200.0).floor() as usize).clamp(1, 3);
@@ -259,7 +259,7 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
                 v
             };
             for ch in worst_first.iter().take(2) {
-                ui.add(egui::Label::new(RichText::new(&ch.short).color(c_dim()).size(13.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.short)).color(c_dim()).size(13.0)).wrap());
             }
             ui.add_space(S1);
             if small_btn(ui, if selected { "Close" } else { "What was found" }).clicked() {
@@ -348,7 +348,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             cells: vec![
                 Cell::C(format!("{}  {}", match x.sev { Sev::Good => "OK", Sev::Note => "i", Sev::Warn => "!", Sev::Bad => "x" }, x.sev.label()), sev_color(x.sev)),
                 Cell::C(x.cat.name().to_string(), c_dim()),
-                Cell::T(x.title.clone()),
+                Cell::T(crate::i18n::tr(&x.title).to_string()),
                 Cell::T(x.measured.clone()),
                 Cell::C(x.normal.clone(), c_dim()),
             ],
@@ -381,7 +381,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         pill(ui, ch.cat.name(), c_dim());
                     });
                     ui.add_space(S1);
-                    ui.label(RichText::new(&ch.title).size(18.0).strong());
+                    ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(18.0).strong());
                     ui.add_space(S1);
                     explain(ui, Level::Intermediate, &ch.b, &ch.i, &ch.a);
                     ui.add_space(S2);
@@ -414,7 +414,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         ui.add_space(S2);
                         small_caps(ui, "Suggested steps");
                         for (n, s) in ch.steps.iter().enumerate() {
-                            ui.add(egui::Label::new(format!("{}. {}", n + 1, s)).wrap());
+                            ui.add(egui::Label::new(format!("{}. {}", n + 1, crate::i18n::tr(s))).wrap());
                         }
                     }
                     if let Some(t) = ch.tab {
@@ -543,9 +543,9 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     pill(ui, ch.cat.name(), c_dim());
                     pill(ui, ch.id, c_faint());
                 });
-                ui.label(RichText::new(&ch.title).size(20.0).strong());
+                ui.label(RichText::new(crate::i18n::tr(&ch.title)).size(20.0).strong());
                 ui.add_space(S1);
-                ui.add(egui::Label::new(RichText::new(&ch.a).color(c_text())).wrap());
+                ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&ch.a)).color(c_text())).wrap());
                 ui.add_space(S3);
                 small_caps(ui, "Evidence and provenance");
                 egui::Grid::new("evidence").num_columns(4).spacing([S4, 5.0]).striped(false).show(ui, |ui| {
@@ -554,7 +554,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     }
                     ui.end_row();
                     for e in &ch.evidence {
-                        ui.label(&e.label);
+                        ui.label(crate::i18n::tr(&e.label));
                         ui.label(mono(&e.value).strong());
                         ui.label(mono(&e.limit).color(c_dim()));
                         ui.label(RichText::new(e.source).size(12.0).color(c_faint()));
@@ -586,7 +586,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     ui.add_space(S3);
                     small_caps(ui, "Remediation");
                     for (n, s) in ch.steps.iter().enumerate() {
-                        ui.add(egui::Label::new(format!("{}. {}", n + 1, s)).wrap());
+                        ui.add(egui::Label::new(format!("{}. {}", n + 1, crate::i18n::tr(s))).wrap());
                     }
                 }
                 if let Some(t) = ch.tab {
@@ -636,7 +636,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(mono(&e.at).color(c_faint()));
                             status_icon(ui, e.from, 13.0);
-                            ui.label(RichText::new(">").color(c_faint()));
+                            ui.label(RichText::new(crate::i18n::tr(">")).color(c_faint()));
                             status_icon(ui, e.to, 13.0);
                             ui.label(RichText::new(&e.title).size(12.5));
                         });
@@ -647,7 +647,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     });
     ui.add_space(S3);
     card(ui, |ui| {
-        let r = egui::CollapsingHeader::new(RichText::new("Plain-text report preview").strong()).default_open(st.raw_open).show(ui, |ui| {
+        let r = egui::CollapsingHeader::new(RichText::new(crate::i18n::tr("Plain-text report preview")).strong()).default_open(st.raw_open).show(ui, |ui| {
             let usage = c.usage.recent(7);
             let text = crate::report::text(&crate::report::Input { snap: c.snap, slow: c.slow, checks: c.findings, level: c.level, why: None, usage: &usage, cleanup: None, crashes: &c.slow.crashes });
             inset(ui, |ui| {

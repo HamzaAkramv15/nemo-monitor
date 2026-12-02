@@ -21,6 +21,12 @@ fn pt() -> &'static HashMap<&'static str, &'static str> {
     T.get_or_init(|| crate::i18n_pt_br::TABLE.iter().copied().collect())
 }
 
+/// every translated text, so a text that was translated already (by a helper, then again by another) is passed through without being reported as missing
+fn outputs() -> &'static std::collections::HashSet<&'static str> {
+    static T: OnceLock<std::collections::HashSet<&str>> = OnceLock::new();
+    T.get_or_init(|| crate::i18n_ru::TABLE.iter().chain(crate::i18n_pt_br::TABLE.iter()).map(|x| x.1).collect())
+}
+
 pub fn audit(on: bool) {
     AUDIT.store(on, Ordering::Relaxed);
 }
@@ -44,7 +50,7 @@ pub fn tr(s: &str) -> &str {
     match t.get(s) {
         Some(x) => x,
         None => {
-            if AUDIT.load(Ordering::Relaxed) && s.chars().any(|c| c.is_alphabetic()) {
+            if AUDIT.load(Ordering::Relaxed) && s.chars().any(|c| c.is_alphabetic()) && !outputs().contains(s) {
                 if let Ok(mut m) = MISSED.lock() {
                     if !m.iter().any(|x| x == s) {
                         m.push(s.to_string());

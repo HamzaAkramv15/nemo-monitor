@@ -225,11 +225,11 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut CleanupState) {
             ui.add_space(S2);
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("List files over").color(c_dim()));
+                ui.label(RichText::new(crate::i18n::tr("List files over")).color(c_dim()));
                 ui.add(egui::DragValue::new(&mut st.min_mb).range(1.0..=5000.0).speed(5.0).suffix(" MB"));
-                ui.label(RichText::new("Duplicates over").color(c_dim()));
+                ui.label(RichText::new(crate::i18n::tr("Duplicates over")).color(c_dim()));
                 ui.add(egui::DragValue::new(&mut st.dup_mb).range(0.1..=5000.0).speed(1.0).suffix(" MB"));
-                ui.checkbox(&mut st.hidden, "Include hidden folders");
+                ui.checkbox(&mut st.hidden, crate::i18n::tr("Include hidden folders"));
                 dim(ui, "(applies to the next scan)");
             });
         }
@@ -297,7 +297,7 @@ fn overview(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, act
             ui.add(egui::Label::new(RichText::new(level.pick(
                 "Temporary files that apps rebuild by themselves. Clearing them frees space without losing anything you made.",
                 "Regenerable caches and logs. The next launch of an app may be a little slower.",
-                "Items classed 'safe': ~/Library/Caches/<id> (>= 20 MB), logs, DerivedData, package-manager caches.",
+                "Items classed 'safe': caches under ~/.cache, thumbnails, package-manager downloads and similar files that are made again when needed.",
             )).color(c_dim())).wrap());
             ui.add_space(S1);
             for c in safe.iter().take(4) {
@@ -391,7 +391,7 @@ fn breakdown(ui: &mut Ui, level: Level, s: &ScanState) {
 
 fn files_table(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, old_only: bool, actions: &mut Vec<Pending>) {
     ui.horizontal_wrapped(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search name or folder").desired_width(220.0));
+        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text(crate::i18n::tr("Search name or folder")).desired_width(220.0));
         if level != Level::Beginner {
             let kinds: Vec<&str> = std::iter::once("All types").chain(FileKind::ALL.iter().map(|k| k.label())).collect();
             let cur = st.kind.map(|k| FileKind::ALL.iter().position(|x| *x == k).unwrap() + 1).unwrap_or(0);
@@ -472,7 +472,7 @@ fn files_table(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, 
 // ------------------------------------------------------------------ folders
 
 fn folders_view(ui: &mut Ui, level: Level, s: &ScanState) {
-    dim(ui, "The biggest folders (up to four levels deep). Open one in Finder to decide what to do with it - whole folders are never moved from here.");
+    dim(ui, "The biggest folders (up to four levels deep). Open one in your file manager to decide what to do with it - whole folders are never moved from here.");
     let total = s.bytes_seen.max(1);
     let cols = [
         Col { title: "Folder", width: 0.0, right: false, help: "Folder path." },
@@ -496,7 +496,7 @@ fn folders_view(ui: &mut Ui, level: Level, s: &ScanState) {
             cleanup::reveal(p);
         }
     }
-    dim(ui, "Click a row to reveal that folder in Finder.");
+    dim(ui, "Click a row to reveal that folder in your file manager.");
 }
 
 // ------------------------------------------------------------------ caches
@@ -544,7 +544,7 @@ fn dups_view(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, ac
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Good, 22.0);
-                ui.label(RichText::new("No exact duplicates found.").size(16.0));
+                ui.label(RichText::new(crate::i18n::tr("No exact duplicates found.")).size(16.0));
             });
             dim(ui, format!("Only files larger than the minimum size are compared ({}).", level::bytes((st.dup_mb * 1_048_576.0) as u64)));
         });
@@ -580,7 +580,7 @@ fn dups_view(ui: &mut Ui, level: Level, st: &mut CleanupState, s: &ScanState, ac
                 for f in &g.files {
                     ui.horizontal(|ui| {
                         let mut on = st.sel.contains(&f.path);
-                        if ui.checkbox(&mut on, "").changed() {
+                        if ui.checkbox(&mut on, crate::i18n::tr("")).changed() {
                             if on { st.sel.insert(f.path.clone()); } else { st.sel.remove(&f.path); }
                         }
                         ui.add(egui::Label::new(RichText::new(short_path(&f.folder())).color(c_dim())).truncate());
@@ -693,7 +693,7 @@ fn confirm_dialog(ctx: &egui::Context, st: &mut CleanupState) {
                 dim(ui, format!("... and {} more", n - preview.len()));
             }
             ui.add_space(S2);
-            ui.add(egui::Label::new(RichText::new("Nothing is deleted permanently. You can restore these items from the Trash until you empty it.").color(c_good())).wrap());
+            ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Nothing is deleted permanently. You can restore these items from the Trash until you empty it.")).color(c_good())).wrap());
             ui.add_space(S2);
             ui.horizontal(|ui| {
                 if btn(ui, "Cancel").clicked() {

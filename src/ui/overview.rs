@@ -112,8 +112,9 @@ fn top<'a>(c: &'a Ctx, n: usize, key: impl Fn(&ProcInfo) -> f64) -> Vec<(String,
 fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let s = c.snap;
     let v = crate::diagnostics::verdict(c.findings);
+    let sub_text = super::verdict_sub(&v);
     let (w, sc) = (v.sev, v.score);
-    let (col, head, sub) = (match w { Sev::Good => c_good(), Sev::Note => c_info(), Sev::Warn => c_warn(), Sev::Bad => c_bad() }, v.head, v.sub.as_str());
+    let (col, head, sub) = (match w { Sev::Good => c_good(), Sev::Note => c_info(), Sev::Warn => c_warn(), Sev::Bad => c_bad() }, crate::i18n::tr(v.head), sub_text.as_str());
     card(ui, |ui| {
         ui.horizontal(|ui| {
             gauge(ui, sc as f32 / 100.0, col, &format!("{}", sc), "out of 100", 104.0);
@@ -318,7 +319,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             for f in list {
                 ui.horizontal(|ui| {
                     status_icon(ui, f.sev, 16.0);
-                    ui.label(RichText::new(&f.title).strong());
+                    ui.label(RichText::new(crate::i18n::tr(&f.title)).strong());
                 });
                 ui.add(egui::Label::new(RichText::new(&f.i).color(c_dim()).size(13.0)).wrap());
                 ui.add_space(S1);

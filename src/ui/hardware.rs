@@ -35,7 +35,7 @@ pub fn show(ui: &mut Ui, env: &Env, level: crate::level::Level) {
                         (Some(v), _) => ui.label(RichText::new(v).strong()),
                         (None, State::Denied { why, .. }) => ui.label(RichText::new(format!("needs permission: {why}")).color(c_dim())),
                         (None, State::Unavailable(why)) => ui.label(RichText::new(format!("— ({why})")).color(c_dim())),
-                        _ => ui.label("—"),
+                        _ => ui.label(crate::i18n::tr("—")),
                     };
                 });
             }

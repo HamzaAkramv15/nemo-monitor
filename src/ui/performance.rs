@@ -123,7 +123,7 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
         "Memory (RAM)",
         "Memory is your computer's desk: the bigger it is, the more open things it can keep in front of it. When the desk is full, the computer puts things in a drawer (the drive), which is much slower. A full desk is normal - the system fills spare space on purpose.",
         "RAM holds the data of running programs. The system keeps recently used data cached and compresses idle memory before it resorts to swap. What matters is not how full memory is, but whether swap use is growing and the system feels slow ('memory pressure').",
-        "Breakdown from vm_stat: wired (kernel, cannot be paged), active, inactive (reclaimable cache), compressed (compressor pool), free. Swap in/out counters show actual paging activity; growing swapouts under load indicate genuine pressure.",
+        "Breakdown from /proc/meminfo: used (MemTotal − MemAvailable), reclaimable cache, free. Pressure (/proc/pressure/memory) and the swap in/out rates show whether memory is really short; growing swap-out under load indicates genuine pressure.",
     );
     ui.add_space(8.0);
     let pct = if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 };
@@ -223,76 +223,156 @@ fn memory(ui: &mut Ui, c: &Ctx, st: &PerfState) {
 }
 
 fn power(ui: &mut Ui, c: &Ctx) {
+    use crate::i18n::tr;
+    use nemo_monitor_core::metric::State;
     let level = c.level;
+    let all = &c.env.latest;
+    let get = |id: &str| all.iter().find(|m| m.id == id);
+    let val = |id: &str| get(id).filter(|m| m.is_ok()).and_then(|m| m.value);
+    let word = |id: &str| get(id).filter(|m| m.is_ok()).and_then(|m| m.text.clone());
     about(
         ui,
         level,
         "Power and heat",
         "Your computer uses battery whenever it works hard, and gets warm. If it gets too hot, it protects itself by slowing down. A healthy battery holds most of its original charge.",
-        "Battery health is how much charge the battery can still hold compared to when new, plus the number of charge cycles it has been through. Thermal throttling reduces processor speed when the chip is too hot.",
-        "Battery data from pmset and system_profiler (cycle count, condition, maximum capacity). Thermal state is the OS speed limit from `pmset -g therm`; 100 = unrestricted.",
+        "Battery health is how much charge the battery can still hold compared with when it was new, plus the number of charge cycles. The power drawn is for the whole computer. Thermal throttling lowers the processor's speed when the chip is too hot.",
+        "Sources: /sys/class/power_supply (charge, power_now, cycle_count, energy_full vs energy_full_design), hwmon and thermal zones (temperatures, fans), cpufreq and thermal_throttle counters, RAPL for the processor's own power (root only by default), and platform_profile.",
     );
     ui.add_space(8.0);
+    // ---- battery
     card(ui, |ui| {
-        title(ui, level.pick("Battery", "Battery", "Battery (IOPower)"));
-        match &c.slow.battery {
-            None => dim(ui, level.pick("This computer has no battery (it is always plugged in).", "No internal battery detected.", "pmset -g batt reports no InternalBattery.")),
-            Some(b) => {
-                let pct = b.percent.unwrap_or(0);
-                ui.horizontal(|ui| {
-                    gauge(ui, pct as f32 / 100.0, if pct < 20 && !b.on_ac { c_bad() } else { c_good() }, &format!("{}%", pct), if b.on_ac { "plugged in" } else { "on battery" }, 120.0);
+        title(ui, level.pick("Battery", "Battery", "Battery (/sys/class/power_supply)"));
+        match val("bat.percent") {
+            None => dim(ui, tr(level.pick("This computer has no battery (it is always plugged in).", "No battery detected.", "No battery under /sys/class/power_supply."))),
+            Some(pct) => {
+                let status = word("bat.status").unwrap_or_default();
+                let on_ac = val("ac.online") == Some(1.0);
+                ui.horizontal_wrapped(|ui| {
+                    gauge(ui, pct as f32 / 100.0, if pct < 20.0 && !on_ac { c_bad() } else { c_good() }, &format!("{pct:.0}%"), &tr(if on_ac { "plugged in" } else { "on battery" }), 120.0);
                     ui.vertical(|ui| {
-                        kv(ui, "Status", &b.state);
-                        if !b.remaining.is_empty() {
-                            kv(ui, level.pick("Time left", "Time remaining", "Estimated remaining"), &b.remaining);
+                        kv(ui, &tr("Status"), &tr(&status));
+                        if let Some(w) = val("bat.power_w") {
+                            kv_help(ui, &tr(level.pick("Power used now", "Power draw", "Power now")), &format!("{w:.1} W"), &tr("What the whole computer is using right now. The screen is usually the biggest part."));
                         }
-                        if !b.max_capacity.is_empty() {
-                            kv_help(ui, level.pick("Health", "Maximum capacity", "MaximumCapacity"), &b.max_capacity, "How much charge the battery holds now compared with when it was new.");
+                        if let Some(m) = get("bat.runtime_min").filter(|m| m.is_ok()) {
+                            kv(ui, &tr(level.pick("Time left", "Time remaining (estimate)", "Estimated remaining")), &m.shown());
+                        } else if let Some(m) = get("bat.to_full_min").filter(|m| m.is_ok()) {
+                            kv(ui, &tr("Time to full (estimate)"), &m.shown());
+                        }
+                        if let Some(w) = val("bat.wear_pct") {
+                            kv_help(ui, &tr(level.pick("Battery wear", "Capacity lost", "Wear (1 − full/design)")), &format!("{w:.0} %"), &tr("How much of the battery's original capacity is gone. Every battery wears; above 30 % it is noticeable."));
                         }
                         if level != Level::Beginner {
-                            if let Some(cy) = b.cycles {
-                                kv_help(ui, "Charge cycles", &cy.to_string(), "One cycle = using 100% of the battery's capacity (not necessarily at once). Most laptop batteries are rated for 1000.");
+                            if let Some(cy) = val("bat.cycles") {
+                                kv_help(ui, &tr("Charge cycles"), &format!("{cy:.0}"), &tr("One cycle is using 100 % of the capacity, not necessarily at once. Most laptop batteries are rated for 300 to 1000."));
                             }
-                            if !b.condition.is_empty() {
-                                kv(ui, "Condition", &b.condition);
+                            if let Some(p) = word("platform.profile") {
+                                kv(ui, &tr("Power profile"), &p);
                             }
                         }
                     });
                 });
+                if small_btn(ui, tr("What is draining the battery?")).clicked() {
+                    crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("battery"));
+                }
             }
         }
     });
     ui.add_space(10.0);
-    energy_card(ui, c);
-    ui.add_space(10.0);
+    // ---- the processor's own power: usually root-only, said neutrally with the way to allow it
+    if level != Level::Beginner {
+        if let Some(m) = get("cpu.power.pkg_w") {
+            card(ui, |ui| {
+                title(ui, &tr("Processor power"));
+                match &m.state {
+                    State::Ok => kv(ui, &tr("Processor package"), &m.shown()),
+                    State::Denied { why, fix } => {
+                        dim(ui, tr("The processor's own power is not shown: the system only lets an administrator read it."));
+                        if level == Level::Advanced {
+                            dim(ui, why.clone());
+                        }
+                        if !fix.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(mono(fix.clone()));
+                                if small_btn(ui, tr("Copy")).clicked() {
+                                    ui.ctx().copy_text(fix.clone());
+                                }
+                            });
+                            dim(ui, tr("That command allows reading it until the next restart. It changes nothing else."));
+                        }
+                    }
+                    _ => dim(ui, tr("This processor does not report its own power.")),
+                }
+            });
+            ui.add_space(10.0);
+        }
+    }
+    // ---- heat
     card(ui, |ui| {
-        title(ui, level.pick("Heat", "Thermal state", "Thermal state"));
+        title(ui, level.pick("Heat", "Temperatures and cooling", "Thermal state"));
+        let pkg = nemo_monitor_core::collect::sensors::cpu_package(all).and_then(|m| m.value);
+        if let Some(t) = pkg {
+            let col = if t >= 90.0 { c_bad() } else if t >= 80.0 { c_warn() } else { c_good() };
+            ui.horizontal_wrapped(|ui| {
+                stat(ui, &tr(level.pick("Processor", "Processor temperature", "CPU package")), &format!("{t:.0} °C"), col);
+                if let Some(s) = nemo_monitor_core::collect::sensors::hottest(all) {
+                    if level != Level::Beginner {
+                        stat(ui, &tr("Hottest sensor"), &format!("{:.0} °C", s.value.unwrap_or(0.0)), c_text());
+                    }
+                }
+                if let Some(rpm) = all.iter().find(|m| m.is_ok() && m.unit == nemo_monitor_core::metric::Unit::Rpm) {
+                    stat(ui, &tr("Fan"), &rpm.shown(), c_text());
+                }
+            });
+        } else {
+            dim(ui, tr("No sensor on this computer is labelled as the processor's temperature, so none is shown."));
+        }
         match c.slow.speed_limit {
             Some(l) if l < 100 => {
-                ui.label(RichText::new(level.pick(
-                    &format!("Too hot - running at {}% speed to cool off.", l),
-                    &format!("Thermal throttling active: CPU limited to {}% of normal speed.", l),
-                    &format!("CPU_Speed_Limit = {}", l),
-                )).color(c_bad()));
+                ui.label(RichText::new(tr(level.pick(
+                    "The processor is holding itself back to cool off or save power.",
+                    "Throttling: the processor is limited below its highest clock.",
+                    "Speed limit below the hardware maximum (cpufreq).",
+                ))).color(c_warn()));
             }
             Some(_) => {
-                ui.label(RichText::new(level.pick("Cool enough - running at full speed.", "No throttling: the CPU may run at full speed.", "CPU_Speed_Limit = 100 (no thermal restriction)")).color(c_good()));
+                ui.label(RichText::new(tr(level.pick("Cool enough: running at full speed.", "No throttling: the processor may run at full speed.", "No speed limit below the hardware maximum."))).color(c_good()));
             }
-            None => dim(ui, "Thermal state is not available on this system."),
+            None => {}
         }
-        if level == Level::Advanced {
-            dim(ui, "Per-sensor temperatures need privileged access (powermetrics) and are not read by this app.");
+        if let Some(n) = val("cpu.throttle.count") {
+            if level != Level::Beginner {
+                kv_help(ui, &tr("Heat slowdowns since boot"), &format!("{n:.0}"), &tr("How many times the processor slowed itself because it got hot. A number that keeps growing means heat is a problem."));
+            }
+        }
+        if small_btn(ui, tr("Why is it hot?")).clicked() {
+            crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("hot"));
         }
         ui.add_space(6.0);
-        dim(ui, level.pick(
-            "A hot computer usually means a heavy app is running. Check the Processes tab.",
-            "Sustained load, blocked vents or a hot room raise temperature. See which processes use the CPU.",
-            "Correlate CPU history with throttle events; kernel_task CPU residency rises as the thermal governor injects idle.",
-        ));
+        dim(ui, tr(level.pick(
+            "A hot computer usually means a heavy app is running. Check the Processes page.",
+            "Sustained load, blocked vents or a hot room raise temperature. See which processes use the processor.",
+            "Correlate the processor history with the heat-slowdown counter; the power profile and turbo setting change how hot it runs.",
+        )));
     });
-    if level == Level::Advanced {
-        ui.add_space(S3);
-        power_advanced(ui, c);
+    // ---- every temperature the machine gives (technical and advanced)
+    if level != Level::Beginner {
+        let temps: Vec<&nemo_monitor_core::metric::Metric> = all.iter().filter(|m| m.is_ok() && m.unit == nemo_monitor_core::metric::Unit::Celsius).collect();
+        if !temps.is_empty() {
+            ui.add_space(10.0);
+            card(ui, |ui| {
+                title(ui, &tr("All temperatures"));
+                for m in temps.iter().take(if level == Level::Advanced { 40 } else { 12 }) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&m.label).color(c_dim()));
+                        ui.label(RichText::new(m.shown()).strong());
+                        if level == Level::Advanced {
+                            dim(ui, format!("{} · {}", m.id, m.source));
+                        }
+                    });
+                }
+            });
+        }
     }
 }
 
@@ -356,9 +436,9 @@ fn memory_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     let s = c.snap;
     columns(ui, 2, |cols| {
         card(&mut cols[0], |ui| {
-            section(ui, Icon::Memory, "Page counters (vm_stat)");
+            section(ui, Icon::Memory, "Memory counters (/proc/meminfo)");
             match &c.slow.vm {
-                None => dim(ui, "vm_stat is not available on this system."),
+                None => dim(ui, "The detailed page counters are shown above, from /proc/meminfo."),
                 Some(vm) => {
                     let ps = vm.page_size;
                     let total = s.mem_total.max(1) as f64;
@@ -412,78 +492,3 @@ fn memory_advanced(ui: &mut Ui, c: &Ctx, st: &PerfState) {
     });
 }
 
-fn power_advanced(ui: &mut Ui, c: &Ctx) {
-    card(ui, |ui| {
-        section(ui, Icon::Battery, "Power facts");
-        let mut rows: Vec<(&str, String)> = Vec::new();
-        match &c.slow.battery {
-            Some(b) => {
-                rows.push(("Charge", format!("{}%  ({})", b.percent.map(|x| x.to_string()).unwrap_or("?".into()), b.state)));
-                rows.push(("Source", if b.on_ac { "AC power".into() } else { "Battery".into() }));
-                rows.push(("Time remaining", if b.remaining.is_empty() { "n/a".into() } else { b.remaining.clone() }));
-                rows.push(("Cycle count", b.cycles.map(|x| x.to_string()).unwrap_or("n/a".into())));
-                rows.push(("Condition", if b.condition.is_empty() { "n/a".into() } else { b.condition.clone() }));
-                rows.push(("Maximum capacity", if b.max_capacity.is_empty() { "n/a".into() } else { b.max_capacity.clone() }));
-            }
-            None => rows.push(("Battery", "none detected".into())),
-        }
-        rows.push(("CPU speed limit", c.slow.speed_limit.map(|l| format!("{}%", l)).unwrap_or("not reported".into())));
-        kv_grid(ui, "power_adv", &rows);
-        ui.add_space(S1);
-        dim(ui, "Sources: pmset -g batt, pmset -g therm, system_profiler SPPowerDataType. Die temperature and fan RPM need privileged access (powermetrics) and are not read.");
-    });
-}
-
-/// Per-app battery use: live energy impact plus recorded share over recent days.
-fn energy_card(ui: &mut Ui, c: &Ctx) {
-    let level = c.level;
-    card(ui, |ui| {
-        section(ui, Icon::Battery, level.pick("Which apps use the battery?", "Energy impact by app", "Energy impact by process (top POWER column)"));
-        let mut by: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
-        for e in &c.slow.energy {
-            *by.entry(e.name.clone()).or_default() += e.power;
-        }
-        let mut live: Vec<(String, f32)> = by.into_iter().collect();
-        live.sort_by(|a, b| b.1.total_cmp(&a.1));
-        if live.is_empty() {
-            if cfg!(target_os = "linux") {
-                dim(ui, "Linux does not report energy use per program, so none is shown (and none is guessed). The whole computer's draw in watts is on Details → Power and battery, and Investigate → \"What is draining the battery?\" says what is busy while the draw is high.");
-            } else {
-                dim(ui, "Measuring... (the system needs a few seconds to estimate energy use).");
-            }
-        }
-        let mx = live.first().map(|x| x.1).unwrap_or(1.0).max(1.0);
-        for (n, p) in live.iter().take(if level == Level::Beginner { 5 } else { 8 }) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(n).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(match level {
-                        Level::Beginner => RichText::new(if *p > 20.0 { "using a lot" } else if *p > 5.0 { "moderate" } else { "light" }).color(if *p > 20.0 { c_warn() } else { c_dim() }),
-                        _ => mono(format!("{:.1}", p)),
-                    });
-                });
-            });
-            bar(ui, p / mx, if *p > 20.0 { c_warn() } else { c_accent() }, 6.0);
-        }
-        let week = c.usage.recent(7);
-        if !week.energy.is_empty() {
-            ui.add_space(S2);
-            small_caps(ui, level.pick("Over the last few days", "Share of energy over recorded days", "Integrated energy share (recorded days)"));
-            let total: f64 = week.energy.values().sum::<f64>().max(1.0);
-            let mut v: Vec<(&String, &f64)> = week.energy.iter().collect();
-            v.sort_by(|a, b| b.1.total_cmp(a.1));
-            for (n, s) in v.iter().take(6) {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(n.as_str()).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(mono(format!("{:.0}%", **s / total * 100.0))));
-                });
-            }
-        }
-        ui.add_space(S1);
-        dim(ui, level.pick(
-            "A higher score means the app drains the battery faster.",
-            "Energy impact is a relative score from the system (CPU, GPU, wakeups, I/O), not milliwatts.",
-            "From `top -o power`; integrated over time as score x seconds and normalised to a share. It is a model, not a measurement.",
-        ));
-    });
-}

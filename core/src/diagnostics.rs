@@ -201,12 +201,12 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     };
     c.i = format!("CPU use averaged {:.0}% over the last 30 s ({:.0}% over 5 min, peak {:.0}%). Anything under {:.0}% is normal; sustained use above {:.0}% means a program is monopolising the cores.", cpu30, cpu300, cpu_peak, th.cpu_warn, th.cpu_bad);
     c.a = format!("Mean utilisation over {} logical cores: 30 s = {:.1}%, 5 min = {:.1}%, max = {:.1}%. Load average (runnable tasks) {:.2}/{:.2}/{:.2}. Process CPU% is measured per core (100% = one core), so total demand can exceed 100. Profile a culprit with `sample <pid> 5` or Instruments > Time Profiler.", s.cores.len(), cpu30, cpu300, cpu_peak, s.load.0, s.load.1, s.load.2);
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Open Processes and sort by CPU to see who is responsible.".into(), "Quit that app normally (Cmd+Q). If it is frozen, use End process.".into(), "If it returns after a restart, check Startup & Services.".into()] };
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Open Processes and sort by CPU to see who is responsible.".into(), "Quit that app normally (from its own menu). If it is frozen, use End in Processes.".into(), "If it returns after a restart, check Startup & Services.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Processes) };
     c = c.ev("CPU, 30 s mean", format!("{:.1}%", cpu30), &format!("< {:.0}%", th.cpu_warn), "sysinfo, 1 Hz samples")
         .ev("CPU, 5 min mean", format!("{:.1}%", cpu300), "-", "sysinfo history")
         .ev("CPU, peak", format!("{:.1}%", cpu_peak), "-", "sysinfo history")
-        .ev("Logical cores", s.cores.len().to_string(), "-", "sysctl hw.ncpu");
+        .ev("Logical cores", s.cores.len().to_string(), "-", "/proc/cpuinfo");
     c.offenders = offenders;
     c.measured = format!("{:.0}% (30 s avg)", cpu30);
     c.normal = format!("below {:.0}%", th.cpu_warn);
@@ -253,12 +253,12 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         _ => format!("Your computer's working memory is almost full, so it has started using the drive as extra space, which is much slower. The biggest user is {}.", top_mem),
     };
     c.i = format!("{:.0}% of RAM is in use ({} of {}). Biggest holder: {}. High use is normal on this system because spare RAM caches files; the real warning is swap growing while the system feels slow.", mem_pct, bytes(s.mem_used), bytes(s.mem_total), top_mem);
-    c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it overstates pressure compared with Activity Monitor's memory-pressure graph. Genuine pressure = compressor growth followed by swapouts (`vm_stat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
+    c.a = format!("Used {} / {} ({:.1}%), compressor {}, swap {} / {}. 'Used' here is total minus available (free + reclaimable inactive/file cache), so it already leaves out the file cache. Genuine pressure shows as programs waiting for memory (the kernel's pressure numbers) and sustained swap traffic (`vmstat 1`).", bytes(s.mem_used), bytes(s.mem_total), mem_pct, bytes(compressed), bytes(s.swap_used), bytes(s.swap_total));
     c.steps = if sev == Sev::Good { vec![] } else { vec!["Quit apps you are not using, especially browsers with many tabs.".into(), "Restart the biggest memory user.".into(), "If this happens daily, the computer may need more memory for your workload.".into()] };
     c.tab = if sev == Sev::Good { None } else { Some(Tab::Performance) };
     c = c.ev("RAM in use", format!("{} ({:.1}%)", bytes(s.mem_used), mem_pct), &format!("< {:.0}%", th.mem_warn), "sysinfo (total - available)")
-        .ev("Compressed memory", bytes(compressed), "-", "vm_stat")
-        .ev("Installed RAM", bytes(s.mem_total), "-", "sysctl hw.memsize");
+        .ev("Compressed swap (zram)", bytes(compressed), "-", "/sys/block/zram0/mm_stat")
+        .ev("Installed RAM", bytes(s.mem_total), "-", "/proc/meminfo");
     c.offenders = offenders;
     c.measured = format!("{:.0}% used", mem_pct);
     c.normal = format!("below {:.0}%", th.mem_warn);
@@ -311,8 +311,8 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
             _ => format!("{} is free, which is comfortable.", bytes(d.avail)),
         };
         c.i = format!("{:.0}% free ({} of {}) on the main volume. Below {:.0}% free, the system struggles to find room for caches, snapshots and swap.", free_pct, bytes(d.avail), bytes(d.total), th.free_warn);
-        c.a = format!("{} available of {} on {} ({}, {}). APFS volumes in one container share this pool, so purgeable space (local snapshots, caches) can be reclaimed on demand but is not counted as free here. `tmutil listlocalsnapshots /` shows snapshot space.", bytes(d.avail), bytes(d.total), d.mount, d.fs, d.kind);
-        c.steps = if sev == Sev::Good { vec![] } else { vec!["Empty the Trash and the Downloads folder.".into(), "Open System Settings > General > Storage to find big items.".into(), "Move photos and videos to an external drive or cloud storage.".into()] };
+        c.a = format!("{} available of {} on {} ({}, {}). On btrfs, snapshots share space with the files they were taken from, so deleting files may not free space until old snapshots are removed (`btrfs subvolume list /`, `snapper list`).", bytes(d.avail), bytes(d.total), d.mount, d.fs, d.kind);
+        c.steps = if sev == Sev::Good { vec![] } else { vec!["Empty the Trash and the Downloads folder.".into(), "Open Storage → Free up space to find big items.".into(), "Move photos and videos to an external drive or cloud storage.".into()] };
         c.tab = if sev == Sev::Good { None } else { Some(Tab::Storage) };
         c = c.ev("Free space", format!("{} ({:.1}%)", bytes(d.avail), free_pct), &format!("> {:.0}%", th.free_warn), "statfs via sysinfo")
             .ev("Volume size", bytes(d.total), "-", "statfs")
@@ -335,12 +335,12 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
             _ => "The system says your drive may be failing. Back up your files now.".into(),
         };
         c.i = format!("S.M.A.R.T. status: {}. Drive: {}.", if dr.smart.is_empty() { "not reported" } else { &dr.smart }, dr.media_name);
-        c.a = format!("diskutil SMARTStatus = \"{}\"; media {}; bus {}; {}. 'Verified' only means no attribute crossed its failure threshold: it does not expose wear (percentage used), spare capacity or media errors. For NVMe wear use `smartctl -a` (smartmontools).", dr.smart, if dr.media_name.is_empty() { "unnamed" } else { &dr.media_name }, if dr.protocol.is_empty() { "unknown" } else { &dr.protocol }, match dr.solid_state { Some(true) => "solid-state", Some(false) => "spinning disk", None => "type unknown" });
-        c.steps = match sev { Sev::Bad => vec!["Back up everything immediately (Time Machine or a copy).".into(), "Contact Apple Support or a repair shop.".into()], Sev::Note => vec!["Keep a current backup regardless.".into()], _ => vec![] };
+        c.a = format!("S.M.A.R.T. status = \"{}\"; media {}; bus {}; {}. 'Verified' only means no attribute crossed its failure threshold: it does not expose wear (percentage used), spare capacity or media errors. For NVMe wear use `smartctl -a` (smartmontools).", dr.smart, if dr.media_name.is_empty() { "unnamed" } else { &dr.media_name }, if dr.protocol.is_empty() { "unknown" } else { &dr.protocol }, match dr.solid_state { Some(true) => "solid-state", Some(false) => "spinning disk", None => "type unknown" });
+        c.steps = match sev { Sev::Bad => vec!["Back up everything immediately (a copy to another drive).".into(), "Have the drive checked, and plan to replace it.".into()], Sev::Note => vec!["Keep a current backup regardless.".into()], _ => vec![] };
         c.tab = if sev == Sev::Good { None } else { Some(Tab::Storage) };
-        c = c.ev("S.M.A.R.T. status", if dr.smart.is_empty() { "n/a".into() } else { dr.smart.clone() }, "Verified", "diskutil info -plist /")
-            .ev("Interface", dr.protocol.clone(), "-", "diskutil")
-            .ev("Capacity", bytes(dr.size), "-", "diskutil");
+        c = c.ev("S.M.A.R.T. status", if dr.smart.is_empty() { "n/a".into() } else { dr.smart.clone() }, "Verified", "smartctl / sysfs")
+            .ev("Interface", dr.protocol.clone(), "-", "sysfs")
+            .ev("Capacity", bytes(dr.size), "-", "sysfs");
         c.measured = if dr.smart.is_empty() { "not reported".into() } else { dr.smart.clone() };
         c.normal = "Verified".into();
         out.push(c);
@@ -353,7 +353,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         c.short = if sev == Sev::Good { "Drive isn't busy.".into() } else { "Something is saving a lot.".into() };
         c.b = if sev == Sev::Good { "The drive isn't being asked to do much right now.".into() } else { "Some program is saving a lot of data. That's normal for backups or big downloads, but constant heavy writing wears an SSD.".into() };
         c.i = format!("Disk writes averaged {} over the last 30 s (reads {}).", rate(w30 as u64), rate(History::avg(&h.disk_r, 30) as u64));
-        c.a = format!("Write mean {} (30 s). Counters are per-process bytes written from proc_pid_rusage summed per second, so they include page-cache writes that may not reach the device yet; APFS also adds write amplification.", rate(w30 as u64));
+        c.a = format!("Write mean {} (30 s). Counters are per-process bytes written, summed each second, so they include page-cache writes that may not have reached the device yet.", rate(w30 as u64));
         c = c.ev("Write rate, 30 s mean", rate(w30 as u64), "< 150 MB/s", "proc_pid_rusage sum")
             .ev("Read rate, 30 s mean", rate(History::avg(&h.disk_r, 30) as u64), "-", "proc_pid_rusage sum");
         c.offenders = offenders;
@@ -373,10 +373,10 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         c.short = if bad { "Not holding charge as well.".into() } else { "Holds charge well.".into() };
         c.b = if bad { format!("The system says your battery condition is \"{}\". It may not last as long as it used to.", b.condition) } else { "Your battery is healthy and should last as expected.".into() };
         c.i = format!("Condition: {}; maximum capacity {}; {} charge cycles.", if b.condition.is_empty() { "n/a" } else { &b.condition }, if b.max_capacity.is_empty() { "n/a" } else { &b.max_capacity }, b.cycles.map(|x| x.to_string()).unwrap_or("?".into()));
-        c.a = format!("system_profiler SPPowerDataType: CycleCount={:?}, Condition={}, MaximumCapacity={}. Apple rates laptop batteries at 1000 cycles to 80% capacity. Charge now {:?}% ({}).", b.cycles, b.condition, b.max_capacity, b.percent, b.state);
-        c.steps = if bad { vec!["Check System Settings > Battery > Battery Health.".into(), "Consider a battery service if it no longer lasts your day.".into()] } else { vec![] };
-        c.tab = Some(Tab::Performance);
-        c = c.ev("Condition", b.condition.clone(), "Normal", "system_profiler")
+        c.a = format!("/sys/class/power_supply: cycle_count={:?}, condition={}, capacity lost={}. Most laptop batteries are rated for 300–1000 cycles before reaching 80% capacity. Charge now {:?}% ({}).", b.cycles, b.condition, b.max_capacity, b.percent, b.state);
+        c.steps = if bad { vec!["Look at the battery wear on Performance → Power & heat.".into(), "Consider a battery service if it no longer lasts your day.".into()] } else { vec![] };
+        c.tab = Some(Tab::Power);
+        c = c.ev("Condition", b.condition.clone(), "Normal", "/sys/class/power_supply")
             .ev("Maximum capacity", b.max_capacity.clone(), "> 80%", "system_profiler")
             .ev("Charge cycles", b.cycles.map(|x| x.to_string()).unwrap_or("n/a".into()), "< 1000", "system_profiler");
         c.measured = if b.max_capacity.is_empty() { b.condition.clone() } else { b.max_capacity.clone() };
@@ -387,7 +387,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         c.short = "Always plugged in.".into();
         c.b = "This computer has no battery, so there is nothing to wear out.".into();
         c.i = "No internal battery detected.".into();
-        c.a = "pmset -g batt reports no InternalBattery.".into();
+        c.a = "/sys/class/power_supply has no battery.".into();
         out.push(c);
     }
     match slow.speed_limit {
@@ -397,10 +397,10 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
             c.short = if l < 100 { format!("Running at {}% speed.", l) } else { "Cool enough for full speed.".into() };
             c.b = if l < 100 { format!("Your computer is running at only {}% of its speed because it is too hot.", l) } else { "Your computer is cool enough to run at full speed.".into() };
             c.i = format!("Thermal CPU speed limit: {}% of normal.", l);
-            c.a = format!("pmset -g therm: CPU_Speed_Limit = {}. When the limit is below 100, the kernel (kernel_task) injects idle time to cut power. Per-sensor temperatures require powermetrics (root).", l);
+            c.a = format!("Speed limit = {}% of the highest clock the hardware allows, from cpufreq and the thermal-throttle counters. Below 100 the processor is being held back (heat, power limit or the power profile).", l);
             c.steps = if l < 100 { vec!["Put the computer on a hard, flat surface or in the shade.".into(), "Close heavy apps.".into(), "Check for blocked vents.".into()] } else { vec![] };
-            c.tab = if l < 100 { Some(Tab::Performance) } else { None };
-            c = c.ev("CPU speed limit", format!("{}%", l), "100%", "pmset -g therm");
+            c.tab = if l < 100 { Some(Tab::Power) } else { None };
+            c = c.ev("CPU speed limit", format!("{}%", l), "100%", "cpufreq / thermal_throttle");
             c.measured = format!("{}% speed", l);
             c.normal = "100%".into();
             out.push(c);
@@ -451,8 +451,8 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = format!("{} program door(s) open.", listeners.len());
     c.b = if sev == Sev::Good { "Only a few programs are waiting for others to connect to them. That is normal.".into() } else { "Several programs are listening for connections from other devices. That is normal for developer tools and sharing features, but worth knowing about.".into() };
     c.i = format!("{} listening sockets bound to all network interfaces (visible to your local network).", listeners.len());
-    c.a = format!("{} LISTEN sockets on * or 0.0.0.0 (lsof -iTCP -sTCP:LISTEN, own processes only unless root). Services bound to localhost are not counted. Check the the system application firewall for inbound filtering.", listeners.len());
-    c = c.ev("Wildcard listeners", listeners.len().to_string(), "< 6", "lsof -i");
+    c.a = format!("{} LISTEN sockets on * or 0.0.0.0 (`ss -tlnp`, your own processes unless root). Services bound to localhost are not counted. The firewall (`firewall-cmd --list-all`) decides what the network can actually reach.", listeners.len());
+    c = c.ev("Wildcard listeners", listeners.len().to_string(), "< 6", "ss -tln");
     c.offenders = listeners.iter().take(6).map(|(p, a)| (p.clone(), a.clone())).collect();
     c.measured = format!("{} listeners", listeners.len());
     c.normal = "under 6".into();
@@ -501,8 +501,8 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.b = if sev == Sev::Good { format!("Your computer has been on for {}. That is healthy.", duration_words(s.uptime)) } else { format!("Your computer has been on for {}. A restart now and then clears small glitches and applies updates.", duration_words(s.uptime)) };
     c.i = format!("Uptime is {}. Pending OS updates and slow memory leaks accumulate over long uptimes.", duration_words(s.uptime));
     c.a = format!("Uptime {} s (boot at epoch {}). Kernel {}.", s.uptime, s.boot_time, s.kernel);
-    c.steps = if sev == Sev::Good { vec![] } else { vec!["Save your work and choose Apple menu > Restart.".into()] };
-    c = c.ev("Uptime", duration_words(s.uptime), "< 14 days", "sysctl kern.boottime");
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Save your work and restart the computer.".into()] };
+    c = c.ev("Uptime", duration_words(s.uptime), "< 14 days", "/proc/uptime");
     c.measured = duration_words(s.uptime);
     c.normal = "under 14 days".into();
     out.push(c);
@@ -513,23 +513,25 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.short = if zombies > 0 { format!("{} leftover.", zombies) } else { "All tidy.".into() };
     c.b = if zombies > 0 { format!("{} finished program(s) were never fully cleaned up. They use no resources and vanish on restart.", zombies) } else { "No finished programs are lingering.".into() };
     c.i = format!("{} zombie process(es): finished children whose parent has not collected their exit status.", zombies);
-    c.a = format!("{} processes in state Z. The parent has not called wait(2). Killing the parent (or it exiting) lets launchd reap them.", zombies);
+    c.a = format!("{} processes in state Z. The parent has not called wait(2). Killing the parent (or it exiting) lets systemd (PID 1) reap them.", zombies);
     c = c.ev("Zombie processes", zombies.to_string(), "0", "process table");
     c.measured = zombies.to_string();
     c.normal = "0".into();
     c.tab = if zombies > 0 { Some(Tab::Processes) } else { None };
     out.push(c);
 
-    let third = slow.startup.iter().filter(|i| !i.label.starts_with("com.apple.")).count();
-    let sev = if third > 40 { Sev::Note } else { Sev::Good };
-    let mut c = Check::new("startup", Cat::System, sev, if sev == Sev::Good { "Startup list is tidy" } else { "A lot of third-party startup items" });
-    c.short = format!("{} extra helper(s).", third);
-    c.b = if sev == Sev::Good { "Only a handful of non-Apple helpers start with your computer.".into() } else { format!("{} things from non-Apple software start with your computer. Too many can slow down startup.", third) };
-    c.i = format!("{} third-party launch agents and daemons are installed.", third);
-    c.a = format!("{} non-Apple plists across ~/Library/LaunchAgents, /Library/LaunchAgents and /Library/LaunchDaemons (Login Items in System Settings are separate).", third);
-    c = c.ev("Third-party launchd jobs", third.to_string(), "< 40", "plist scan");
+    // the apps and services the person (or an administrator) added: the system's own are not theirs to tidy
+    let third = slow.startup.iter().filter(|i| i.user_added && !i.disabled).count();
+    let sev = if third > 20 { Sev::Note } else { Sev::Good };
+    let mut c = Check::new("startup", Cat::System, sev, if sev == Sev::Good { "Startup list is tidy" } else { "A lot of apps and services start with you" });
+    c.short = format!("{} of yours.", third);
+    c.b = if sev == Sev::Good { "Only a handful of apps and services you added start with your computer.".into() } else { format!("{} apps and services you added start with your computer. Too many can slow down startup.", third) };
+    c.i = format!("{} autostart entries and services of yours are switched on.", third);
+    c.a = format!("{} enabled items that are user-added: ~/.config/autostart entries, and units under ~/.config/systemd or /etc/systemd (the system's own are not counted).", third);
+    c = c.ev("Apps and services you added", third.to_string(), "< 20", "autostart + systemctl");
     c.measured = third.to_string();
-    c.normal = "under 40".into();
+    c.normal = "under 20".into();
+    c.steps = if sev == Sev::Good { vec![] } else { vec!["Open Startup & Services and switch off what you no longer use.".into()] };
     c.tab = Some(Tab::Startup);
     out.push(c);
 
@@ -597,6 +599,8 @@ pub struct Verdict {
     pub sub: String,
     /// the findings that cause it, worst first (at most two): (id, title, short)
     pub reasons: Vec<(&'static str, String, String)>,
+    /// how many small things are only worth knowing
+    pub notes: usize,
 }
 
 pub fn verdict(f: &[Check]) -> Verdict {
@@ -618,7 +622,7 @@ pub fn verdict(f: &[Check]) -> Verdict {
         Sev::Bad => sc = sc.min(69),
         _ => {}
     }
-    Verdict { sev, score: sc, word, head, sub, reasons }
+    Verdict { sev, score: sc, word, head, sub, reasons, notes }
 }
 
 #[cfg(test)]

@@ -55,9 +55,21 @@ pub fn cpu_package(v: &[Metric]) -> Option<&Metric> {
     v.iter().find(|m| m.is_ok() && m.unit == Unit::Celsius && (m.id.starts_with("temp.coretemp.package") || m.id.starts_with("temp.k10temp.tctl") || m.id.starts_with("temp.k10temp.tdie")))
 }
 
+/// the hottest temperature among the readings that have a value
+pub fn hottest(v: &[Metric]) -> Option<&Metric> {
+    v.iter().filter(|m| m.is_ok() && m.unit == Unit::Celsius && m.value.is_some()).max_by(|a, b| a.value.partial_cmp(&b.value).unwrap_or(std::cmp::Ordering::Equal))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hottest_reading_ignores_ones_without_a_value() {
+        let v = vec![Metric::ok("temp.a", "a", 50.0, Unit::Celsius, "t", 1), Metric::ok("temp.b", "b", 71.0, Unit::Celsius, "t", 1), Metric::gone("temp.c", "c", Unit::Celsius, "t", "x", 1), Metric::ok("fan.x", "f", 9000.0, Unit::Rpm, "t", 1)];
+        assert_eq!(hottest(&v).map(|m| m.id.as_str()), Some("temp.b"));
+        assert!(hottest(&[]).is_none());
+    }
     use crate::collect::tree;
 
     #[test]

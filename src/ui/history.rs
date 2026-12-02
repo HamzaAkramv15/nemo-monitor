@@ -111,7 +111,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
         "How History works",
         "Nemo Monitor writes down how busy your computer was, once a minute, so you can look back. If your computer froze last night, you can see what was going on - and if it restarted by itself, see why.",
         "One sample per minute (CPU, memory, swap, disk, network, battery, thermal limit and the busiest apps) is stored on this computer for two weeks, plus per-app battery and network totals. Crash and panic reports come from the system's own diagnostic logs.",
-        "samples.csv (1/min, 14 d) and usage.json (per-day per-app network bytes and integrated energy score) live in ~/Library/Application Support/Nemo Monitor. Reports are parsed from ~/Library/Logs/DiagnosticReports and /Library/Logs/DiagnosticReports (.ips, .diag); shutdown cause from the unified log's 'Previous shutdown cause'.",
+        "samples.csv (1/min, 14 d) and usage.json (per-day per-app network bytes and integrated energy score) live in ~/.local/share/nemo-monitor; the newer history is a SQLite file there. Crash reports come from coredumpctl, memory kills and panics from the journal (journalctl); the shutdown cause from the end of the previous boot's journal.",
     );
     ui.add_space(S2);
 
@@ -254,7 +254,7 @@ fn slow_moments(ui: &mut Ui, level: Level, st: &HistoryState) {
         if st.episodes.is_empty() {
             ui.horizontal(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Good, 18.0);
-                ui.label("No slow moments in this period.");
+                ui.label(crate::i18n::tr("No slow moments in this period."));
             });
             return;
         }
@@ -389,7 +389,7 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
         if all.is_empty() {
             ui.horizontal(|ui| {
                 status_icon(ui, crate::diagnostics::Sev::Good, 18.0);
-                ui.label("No crash or panic reports in the last 30 days.");
+                ui.label(crate::i18n::tr("No crash or panic reports in the last 30 days."));
             });
             return;
         }
@@ -420,7 +420,7 @@ fn crashes(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
                     });
                     ui.add(egui::Label::new(RichText::new(&r.plain).color(c_text())).wrap());
                     if level != Level::Beginner && !r.details.is_empty() {
-                        egui::CollapsingHeader::new(RichText::new("Technical details").color(c_dim())).id_salt(("crash", i)).show(ui, |ui| {
+                        egui::CollapsingHeader::new(RichText::new(crate::i18n::tr("Technical details")).color(c_dim())).id_salt(("crash", i)).show(ui, |ui| {
                             kv_grid(ui, &format!("crash_kv_{}", i), &r.details.iter().map(|(k, v)| (k.as_str(), v.clone())).collect::<Vec<_>>());
                             if level == Level::Advanced {
                                 ui.label(mono(&r.path).color(c_faint()));

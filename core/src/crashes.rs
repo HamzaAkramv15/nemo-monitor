@@ -51,7 +51,7 @@ fn explain_termination(namespace: &str, indicator: &str) -> Option<String> {
         "DYLD" => "A required library could not be loaded (a missing or incompatible component).".into(),
         "CODESIGNING" => "The app's digital signature was invalid, so the system refused to run it.".into(),
         "WATCHDOG" => "The app stopped responding for too long and the system terminated it.".into(),
-        "TCC" => "The app used something protected (camera, files, microphone) without permission.".into(),
+        "TCC" => "The app used something protected (camera, files, microphone) without permission.".into(), // a reason macOS reports; kept so old reports still read
         "JETSAM" => "The system ended the app to free memory.".into(),
         _ => {
             if indicator.is_empty() {

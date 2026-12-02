@@ -94,3 +94,17 @@ pub fn take_request(ctx: &eframe::egui::Context) -> Option<Req> {
     }
     r
 }
+
+/// the sentence under the verdict, in the current language: what is the matter (the findings that cause it) or that nothing needs doing
+pub fn verdict_sub(v: &crate::diagnostics::Verdict) -> String {
+    use crate::diagnostics::Sev;
+    use crate::i18n::{tr, trf};
+    match v.sev {
+        Sev::Good if v.notes == 0 => tr("Everything we looked at is in a normal range.").to_string(),
+        Sev::Good | Sev::Note => trf("{} small thing(s) are worth knowing about. Nothing needs doing.", &[&v.notes.to_string()]),
+        _ => {
+            let why: Vec<String> = v.reasons.iter().map(|r| tr(&r.1).to_lowercase()).collect();
+            trf("Because: {}.", &[&why.join("; ")])
+        }
+    }
+}

@@ -240,11 +240,11 @@ fn detail(ui: &mut Ui, level: Level, sel: Option<u64>, items: &[&StartupItem]) {
     small_caps(ui, "Details");
     kv(ui, "Runs for", &it.scope);
     if !it.program.is_empty() {
-        ui.label(RichText::new("Program").color(c_dim()));
+        ui.label(RichText::new(crate::i18n::tr("Program")).color(c_dim()));
         ui.add(egui::Label::new(RichText::new(&it.program).monospace().size(12.0)).wrap());
     }
     if level != Level::Beginner {
-        ui.label(RichText::new("Defined in").color(c_dim()));
+        ui.label(RichText::new(crate::i18n::tr("Defined in")).color(c_dim()));
         ui.add(egui::Label::new(RichText::new(&it.path).monospace().size(12.0)).wrap());
     }
     if level == Level::Advanced {

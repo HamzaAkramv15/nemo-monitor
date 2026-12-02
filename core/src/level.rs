@@ -119,7 +119,7 @@ pub fn port_name(port: &str) -> Option<&'static str> {
         "22" => "SSH (remote login)",
         "25" | "465" | "587" => "email sending (SMTP)",
         "993" | "143" => "email reading (IMAP)",
-        "5223" => "Apple push notifications",
+        "5223" => "Push notifications (XMPP over TLS)",
         "5228" => "Google push notifications",
         "123" => "time sync (NTP)",
         "3478" | "19302" => "video calls (STUN)",

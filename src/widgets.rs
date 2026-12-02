@@ -62,21 +62,22 @@ pub fn section(ui: &mut Ui, icon: Icon, text: &str) {
         ui.spacing_mut().item_spacing.x = S2;
         let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
         icons::paint(ui.painter(), r, icon, c_accent());
-        ui.label(RichText::new(text).size(14.0).color(c_text()));
+        ui.label(RichText::new(crate::i18n::tr(text)).size(14.0).color(c_text()));
     });
     ui.add_space(S1);
 }
 
 pub fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(14.0));
+    ui.label(RichText::new(crate::i18n::tr(text)).size(14.0));
 }
 
 pub fn small_caps(ui: &mut Ui, text: &str) {
-    term_label(ui, RichText::new(text.to_lowercase()).size(12.0).color(c_dim()), text);
+    term_label(ui, RichText::new(crate::i18n::tr(text).to_lowercase()).size(12.0).color(c_dim()), text);
 }
 
 pub fn dim(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text.into()).color(c_dim()));
+    let t: String = text.into();
+    ui.label(RichText::new(crate::i18n::tr(&t)).color(c_dim()));
 }
 
 pub fn mono(text: impl Into<String>) -> RichText {
@@ -86,7 +87,7 @@ pub fn mono(text: impl Into<String>) -> RichText {
 // ---------------------------------------------------------------- chips
 
 pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
-    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), color);
+    let galley = ui.painter().layout_no_wrap(crate::i18n::tr(text).to_string(), FontId::proportional(12.0), color);
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), color.linear_multiply(0.14));
@@ -115,7 +116,7 @@ pub fn sev_icon(s: Sev) -> Icon {
 /// Status = shape + word + colour, never colour alone.
 pub fn status_chip(ui: &mut Ui, s: Sev, text: &str) {
     let c = sev_color(s);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(12.0), c);
+    let galley = ui.painter().layout_no_wrap(crate::i18n::tr(text).to_string(), FontId::proportional(12.0), c);
     let size = vec2(galley.size().x + 34.0, 24.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(radius().min(3)), c.linear_multiply(0.14));
@@ -239,7 +240,7 @@ pub fn legend_dot(ui: &mut Ui, color: Color32, text: &str) {
         ui.spacing_mut().item_spacing.x = 5.0;
         let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
         ui.painter().rect_filled(r, CornerRadius::same(3), color);
-        ui.label(RichText::new(text).size(12.0).color(c_dim()));
+        ui.label(RichText::new(crate::i18n::tr(text)).size(12.0).color(c_dim()));
     });
 }
 
@@ -437,7 +438,7 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
         ui.spacing_mut().item_spacing.x = 2.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == current;
-            let text = RichText::new(l.to_lowercase()).color(c_text());
+            let text = RichText::new(crate::i18n::tr(l).to_lowercase()).color(c_text());
             let b = egui::Button::new(text)
                 .fill(if on { color.gamma_multiply(0.35) } else { c_raised().gamma_multiply(0.6) })
                 .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
@@ -452,29 +453,29 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
 
 pub fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     // in a wrapping row a block that does not fit goes to the next line whole, instead of being squeezed to one letter per line
-    let need = ui.painter().layout_no_wrap(value.to_string(), FontId::proportional(20.0), color).size().x.max(ui.painter().layout_no_wrap(label.to_lowercase(), FontId::proportional(12.0), color).size().x) + 4.0;
+    let need = ui.painter().layout_no_wrap(value.to_string(), FontId::proportional(20.0), color).size().x.max(ui.painter().layout_no_wrap(crate::i18n::tr(label).to_lowercase(), FontId::proportional(12.0), color).size().x) + 4.0;
     if ui.layout().is_horizontal() && ui.available_width() < need {
         ui.end_row();
     }
     ui.vertical(|ui| {
         ui.set_min_width(need);
         ui.spacing_mut().item_spacing.y = 2.0;
-        term_label(ui, RichText::new(label.to_lowercase()).size(12.0).color(c_dim()), label);
+        term_label(ui, RichText::new(crate::i18n::tr(label).to_lowercase()).size(12.0).color(c_dim()), label);
         ui.label(RichText::new(value).size(20.0).color(color).strong());
     });
 }
 
 pub fn kv(ui: &mut Ui, k: &str, v: &str) {
     ui.horizontal_wrapped(|ui| {
-        term_label(ui, RichText::new(k).color(c_dim()), k);
+        term_label(ui, RichText::new(crate::i18n::tr(k)).color(c_dim()), k);
         ui.label(RichText::new(v).strong());
     });
 }
 
 pub fn kv_help(ui: &mut Ui, k: &str, v: &str, help: &str) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(k).color(c_dim())).on_hover_text(help);
-        ui.label(RichText::new(v).strong()).on_hover_text(help);
+        ui.label(RichText::new(crate::i18n::tr(k)).color(c_dim())).on_hover_text(crate::i18n::tr(help));
+        ui.label(RichText::new(v).strong()).on_hover_text(crate::i18n::tr(help));
     });
 }
 
@@ -493,18 +494,21 @@ pub fn kv_grid(ui: &mut Ui, id: &str, rows: &[(&str, String)]) {
 
 /// Standard button: clearly visible fill and border, comfortable hit area.
 pub fn btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text.into()).size(13.5)).min_size(vec2(0.0, 32.0)))
+    let t: String = text.into();
+    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(13.5)).min_size(vec2(0.0, 32.0)))
 }
 
 /// Compact button for dense rows (still a 28 px target).
 pub fn small_btn(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text.into()).size(12.5)).min_size(vec2(0.0, 28.0)))
+    let t: String = text.into();
+    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(12.5)).min_size(vec2(0.0, 28.0)))
 }
 
 /// The one main action on a screen.
 pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
     ui.add(
-        egui::Button::new(RichText::new(text.into()).size(14.0).strong().color(c_on_accent()))
+        egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(14.0).strong().color(c_on_accent()))
             .fill(c_accent())
             .stroke(Stroke::new(1.5_f32, c_text()))
             .min_size(vec2(0.0, 36.0)),
@@ -513,8 +517,9 @@ pub fn primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 
 /// Destructive action.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
+    let t: String = text.into();
     ui.add(
-        egui::Button::new(RichText::new(text.into()).size(13.5).strong().color(c_text()))
+        egui::Button::new(RichText::new(crate::i18n::tr(&t)).size(13.5).strong().color(c_text()))
             .fill(c_bad().linear_multiply(0.55))
             .stroke(Stroke::new(1.5_f32, c_bad()))
             .min_size(vec2(0.0, 32.0)),
@@ -528,7 +533,7 @@ pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
     } else {
         (c_btn(), c_btn_border(), c_dim())
     };
-    ui.add(egui::Button::new(RichText::new(text).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)))
+    ui.add(egui::Button::new(RichText::new(crate::i18n::tr(text)).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)))
 }
 
 // ---------------------------------------------------------------- glossary links
@@ -545,7 +550,7 @@ pub fn term_label(ui: &mut Ui, text: RichText, key: &str) -> egui::Response {
             if resp.clicked() {
                 crate::glossary::open(ui.ctx(), t.title);
             }
-            resp.on_hover_text("Click to learn what this means")
+            resp.on_hover_text(crate::i18n::tr("Click to learn what this means"))
         }
         None => ui.label(text),
     }

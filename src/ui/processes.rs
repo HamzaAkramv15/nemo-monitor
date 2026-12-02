@@ -146,18 +146,18 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         "What am I looking at?",
         "Every program on your computer is a 'process'. Some are apps you opened; many more are helpers that keep the system running. Tap a row to find out what it is and whether you can safely close it.",
         "Each row is a running process with its CPU, memory and disk use. Click a column to sort, click a row for an explanation and the option to end it. Use 'Group by app' to fold helper processes into their app.",
-        "libproc table via sysinfo, enriched with ps (nice, priority, thread count). CPU % is per core (400% = four cores). RSS is resident memory; virtual is reserved address space. Select a row to inspect lineage, live resource history, command line and sockets.",
+        "Process table from /proc via sysinfo, enriched with ps (nice, priority, thread count). CPU % is per core (400% = four cores). RSS is resident memory; virtual is reserved address space. Select a row to inspect lineage, live resource history, command line and sockets.",
     );
     ui.add_space(S2);
 
     let grouped = st.grouped.unwrap_or(level == Level::Beginner);
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search name, PID or user").desired_width(240.0));
+        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text(crate::i18n::tr("Search name, PID or user")).desired_width(240.0));
         if level != Level::Beginner && toggle(ui, "Group by app", grouped).clicked() {
             st.grouped = Some(!grouped);
             st.sel = None;
         }
-        ui.checkbox(&mut st.only_mine, "Only my own");
+        ui.checkbox(&mut st.only_mine, crate::i18n::tr("Only my own"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             dim(ui, format!("{} processes", c.snap.procs.len()));
         });
@@ -460,12 +460,12 @@ fn safety_advice(level: Level, s: Safety) -> &'static str {
         ),
         Safety::Restarts => level.pick(
             "You can, but the system will simply start it again. It may flicker for a moment.",
-            "Harmless but pointless: launchd restarts it automatically, possibly after a brief glitch.",
-            "KeepAlive job: launchd respawns it. Useful to reset a wedged service.",
+            "Harmless but pointless: the system restarts it automatically, possibly after a brief glitch.",
+            "A unit with Restart=: systemd starts it again. Useful to reset a wedged service.",
         ),
         Safety::Yes => level.pick(
-            "Yes. Best way: switch to the app and press Cmd+Q. If it is frozen, use the button below. Unsaved work may be lost.",
-            "Yes. Quit normally with Cmd+Q so it can save. Use End process only if it is unresponsive.",
+            "Yes. Best way: switch to the app and quit it from its menu (or Ctrl+Q). If it is frozen, use the button below. Unsaved work may be lost.",
+            "Yes. Quit normally from the app (Ctrl+Q) so it can save. Use End process only if it is unresponsive.",
             "User-level process. SIGTERM allows cleanup; reserve SIGKILL (Force Quit) for processes that ignore it.",
         ),
         Safety::Unknown => level.pick(
@@ -517,7 +517,7 @@ fn side_detail(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], group
             };
             let info = knowledge::describe(&p.lead);
             let ncores = c.snap.cores.len().max(1) as f32;
-            ui.label(RichText::new(if grouped { p.lead.app.clone() } else { info.title.clone() }).size(19.0).strong());
+            ui.label(RichText::new(if grouped { p.lead.app.clone() } else { crate::i18n::tr(&info.title).to_string() }).size(19.0).strong());
             ui.horizontal_wrapped(|ui| {
                 pill(ui, info.kind.label(), kind_color(info.kind));
                 pill(ui, info.safety.label(), safety_color(info.safety));
@@ -533,7 +533,7 @@ fn side_detail(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], group
                 ui.label(format!("Using the processor: {}.", w));
                 ui.label(format!("Using memory: {} ({}).", mw, level::bytes_words(p.mem)));
                 if p.read + p.write > 1_000_000 {
-                    ui.label("It is busy reading or saving files.");
+                    ui.label(crate::i18n::tr("It is busy reading or saving files."));
                 }
                 if grouped && p.count > 1 {
                     ui.label(format!("Made of {} separate parts that work together.", p.count));
@@ -562,8 +562,8 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
     let killable = info.safety != Safety::Never && p.lead.pid > 1 && p.lead.pid != std::process::id();
     ui.horizontal(|ui| {
         if grouped {
-            dim(ui, "To close a whole app, quit it from its menu (Cmd+Q).");
-        } else if ui.add_enabled(killable, egui::Button::new(RichText::new("End process...").color(c_bad()))).clicked() {
+            dim(ui, "To close a whole app, quit it from its menu (Ctrl+Q in most apps).");
+        } else if ui.add_enabled(killable, egui::Button::new(RichText::new(crate::i18n::tr("End process...")).color(c_bad()))).clicked() {
             st.confirm = Some(p.lead.pid);
         }
     });
@@ -650,13 +650,13 @@ fn inspector_summary(ui: &mut Ui, c: &Ctx, p: &Picked, info: &knowledge::Info, g
 fn inspector_resources(ui: &mut Ui, st: &ProcState) {
     use crate::state::History;
     columns(ui, 3, |cols| {
-        cols[0].label(RichText::new("CPU (% of one core)").strong());
+        cols[0].label(RichText::new(crate::i18n::tr("CPU (% of one core)")).strong());
         let mx = History::max_of(&st.h_cpu, 100.0) * 1.1;
         line_chart(&mut cols[0], &[Series { data: &st.h_cpu, color: c_accent(), name: "CPU %" }], mx, 120.0, 60, &|v| format!("{:.0}%", v));
-        cols[1].label(RichText::new("Resident memory").strong());
+        cols[1].label(RichText::new(crate::i18n::tr("Resident memory")).strong());
         let mx = History::max_of(&st.h_mem, 1e6) * 1.1;
         line_chart(&mut cols[1], &[Series { data: &st.h_mem, color: c_violet(), name: "RSS" }], mx, 120.0, 60, &|v| level::bytes(v as u64));
-        cols[2].label(RichText::new("Disk I/O").strong());
+        cols[2].label(RichText::new(crate::i18n::tr("Disk I/O")).strong());
         let mx = History::max_of(&st.h_rd, 1e5).max(History::max_of(&st.h_wr, 1e5)) * 1.1;
         line_chart(&mut cols[2], &[Series { data: &st.h_rd, color: c_info(), name: "read" }, Series { data: &st.h_wr, color: c_good(), name: "write" }], mx, 120.0, 60, &|v| level::rate(v as u64));
     });
@@ -688,14 +688,14 @@ fn inspector_lineage(ui: &mut Ui, c: &Ctx, st: &mut ProcState, p: &Picked) {
         for (i, a) in chain.iter().enumerate() {
             ui0.horizontal(|ui| {
                 ui.add_space(i as f32 * 14.0);
-                ui.label(RichText::new(">").color(c_faint()));
+                ui.label(RichText::new(crate::i18n::tr(">")).color(c_faint()));
                 ui.label(RichText::new(&a.name).strong());
                 ui.label(mono(format!("pid {}", a.pid)).color(c_dim()));
             });
         }
         ui0.horizontal(|ui| {
             ui.add_space(chain.len() as f32 * 14.0);
-            ui.label(RichText::new("*").color(c_violet()));
+            ui.label(RichText::new(crate::i18n::tr("*")).color(c_violet()));
             ui.label(RichText::new(&p.lead.name).strong().color(c_violet()));
             ui.label(mono(format!("pid {}", p.lead.pid)).color(c_dim()));
         });
@@ -739,7 +739,7 @@ fn inspector_command(ui: &mut Ui, p: &Picked) {
 fn inspector_sockets(ui: &mut Ui, c: &Ctx, p: &Picked) {
     let conns: Vec<_> = c.slow.conns.iter().filter(|x| p.pids.contains(&x.pid)).collect();
     if conns.is_empty() {
-        dim(ui, "No open network sockets visible for this process (lsof lists your own processes; others need admin rights).");
+        dim(ui, "No open network sockets visible for this process (only your own processes can be inspected; others need administrator rights).");
         return;
     }
     egui::Grid::new("sock").num_columns(5).spacing([S4, 4.0]).show(ui, |ui| {
@@ -779,7 +779,7 @@ fn confirm_dialog(ctx: &egui::Context, c: &Ctx, st: &mut ProcState) {
                 if btn(ui, "Cancel").clicked() {
                     close = true;
                 }
-                if ui.add(egui::Button::new(RichText::new("End process").strong()).fill(c_bad().linear_multiply(0.5))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("End process")).strong()).fill(c_bad().linear_multiply(0.5))).clicked() {
                     st.msg = Some(match end_process(pid) {
                         Ok(m) => (m, Instant::now(), true),
                         Err(e) => (e, Instant::now(), false),

@@ -69,7 +69,7 @@ pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState, level: crate::level::Lev
         section(ui, crate::icons::Icon::Network, "Network test");
         dim(ui, "A host to ping now and then for packet loss and round-trip time. Empty means no test: nothing is sent.");
         ui.horizontal(|ui| {
-            ui.add(eframe::egui::TextEdit::singleline(&mut s.host_edit).hint_text("for example 1.1.1.1").desired_width(220.0));
+            ui.add(eframe::egui::TextEdit::singleline(&mut s.host_edit).hint_text(crate::i18n::tr("for example 1.1.1.1")).desired_width(220.0));
             if small_btn(ui, "Apply").clicked() {
                 let ok = nemo_monitor_core::prefs::parse(&format!("{{\"pingHost\":{}}}", serde_json::to_string(&s.host_edit).unwrap_or_default())).ping_host;
                 if ok == s.host_edit.trim() {
@@ -115,7 +115,7 @@ pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState, level: crate::level::Lev
                 });
                 if s.confirm_forget {
                     inset(ui, |ui| {
-                        ui.label(RichText::new("Erase every reading, event and finding from the history?").strong());
+                        ui.label(RichText::new(crate::i18n::tr("Erase every reading, event and finding from the history?")).strong());
                         dim(ui, "This cannot be undone. The settings stay.");
                         ui.horizontal(|ui| {
                             if danger(ui, "Erase").clicked() {

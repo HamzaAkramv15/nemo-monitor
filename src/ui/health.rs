@@ -174,7 +174,7 @@ fn doctor_rows<'a>(f: &'a Fetched, fi: &nemo::Finding) -> Vec<&'a nemo::Row> {
 }
 
 fn copy_btn(ui: &mut Ui, text: &str) {
-    if small_btn(ui, "Copy").on_hover_text("Copy the command").clicked() {
+    if small_btn(ui, "Copy").on_hover_text(crate::i18n::tr("Copy the command")).clicked() {
         ui.ctx().copy_text(text.to_string());
     }
 }
@@ -333,7 +333,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
                 );
                 if !r.broken_files.is_empty() {
                     ui.add_space(S2);
-                    ui.label(RichText::new("A settings file could not be read and was kept aside:").color(c_warn()));
+                    ui.label(RichText::new(crate::i18n::tr("A settings file could not be read and was kept aside:")).color(c_warn()));
                     for b in &r.broken_files {
                         ui.label(mono(b.clone()));
                     }
@@ -342,7 +342,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
             if !r.exits.iter().all(|e| e.code == 0) || !r.panics.is_empty() {
                 ui.add_space(S2);
                 card(ui, |ui| {
-                    ui.label(RichText::new("Recent exits and panics").strong());
+                    ui.label(RichText::new(crate::i18n::tr("Recent exits and panics")).strong());
                     for e in r.exits.iter().filter(|e| e.code != 0).take(8) {
                         ui.horizontal(|ui| {
                             status_icon(ui, Sev::Bad, 14.0);
@@ -361,7 +361,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
             }
             ui.add_space(S2);
             card(ui, |ui| {
-                ui.label(RichText::new("Settings snapshots").strong());
+                ui.label(RichText::new(crate::i18n::tr("Settings snapshots")).strong());
                 dim(ui, "The shell keeps a copy of your settings before it changes them. Going back saves the current ones first.");
                 if r.snapshots.is_empty() {
                     dim(ui, "No snapshots yet.");

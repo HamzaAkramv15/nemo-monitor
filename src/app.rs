@@ -45,6 +45,8 @@ pub struct App {
     prefs: ui::prefs::PrefsState,
     health_fed: Option<std::time::Instant>,
     last: std::collections::HashMap<Section, Tab>,
+    tour_frames: u64,
+    tour_step: usize,
     cleanup_open: bool,
     inv_open: bool,
     samples: Vec<Sample>,
@@ -150,6 +152,8 @@ impl App {
             prefs: ui::prefs::PrefsState::new(prefs0, flag),
             health_fed: None,
             last: Default::default(),
+            tour_frames: 0,
+            tour_step: 0,
             cleanup_open: false,
             inv_open: false,
             perf: Default::default(),
@@ -361,7 +365,7 @@ impl App {
                         self.level = Level::ALL[i];
                     }
                     // what the levels mean: on hover, not on a row of its own
-                    ui.label(RichText::new("?").color(c_dim())).on_hover_text(crate::i18n::tr(self.level.tagline()));
+                    ui.label(RichText::new(crate::i18n::tr("?")).color(c_dim())).on_hover_text(crate::i18n::tr(self.level.tagline()));
                 });
             });
         if let Some(t) = open {
@@ -378,7 +382,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = S4;
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                     ui.painter().rect_filled(egui::Rect::from_center_size(r.center(), vec2(6.0, 6.0)), CornerRadius::ZERO, c_good());
-                    ui.label(RichText::new("Live").size(12.0).color(c_dim()));
+                    ui.label(RichText::new(crate::i18n::tr("Live")).size(12.0).color(c_dim()));
                     let mp = s.mem_used as f32 * 100.0 / s.mem_total.max(1) as f32;
                     ui.label(RichText::new(format!("CPU {:.0}%", s.cpu_total)).size(12.0).color(c_dim()));
                     ui.label(RichText::new(format!("RAM {:.0}%", mp)).size(12.0).color(c_dim()));
@@ -433,6 +437,32 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // NEMO_MONITOR_TOUR=FILE: visit every page at every level (and every investigation), then write the labels that had no translation to FILE and quit.
+        // Used with NEMO_MONITOR_LANG=ru|pt-BR to find what is not translated yet.
+        if let Ok(out) = std::env::var("NEMO_MONITOR_TOUR") {
+            crate::i18n::audit(true);
+            self.tour_frames += 1;
+            ctx.request_repaint();
+            if self.snap.is_some() && self.seen_seq > 8 && self.tour_frames % 12 == 0 {
+                let tabs: Vec<Tab> = Section::ALL.iter().flat_map(|s| s.tabs().iter().copied()).collect();
+                let combos = tabs.len() * 3;
+                let i = self.tour_step;
+                self.tour_step += 1;
+                if i < combos {
+                    self.level = Level::ALL[i % 3];
+                    self.open(tabs[i / 3]);
+                } else if i < combos + 8 {
+                    let id = nemo_monitor_core::investigate::QUESTIONS[i - combos].0;
+                    self.level = Level::Advanced;
+                    ui::request(ctx, ui::Req::Investigate(id));
+                } else {
+                    let mut missed = crate::i18n::take_missed();
+                    missed.sort();
+                    let _ = std::fs::write(out, missed.join("\n"));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
         if std::env::var("NEMO_MONITOR_DEBUG").is_ok() {
             let r = ctx.screen_rect();
             ctx.debug_painter().text(egui::pos2(300.0, 4.0), egui::Align2::LEFT_TOP, format!("screen {:.0}x{:.0} ppp {:.2} native {:?}", r.width(), r.height(), ctx.pixels_per_point(), ctx.input(|i| i.viewport().inner_rect.map(|r| (r.width(), r.height())))), egui::FontId::monospace(12.0), egui::Color32::YELLOW);
@@ -477,7 +507,7 @@ impl eframe::App for App {
                 let Some(snap) = self.snap.as_ref() else {
                     ui.add_space(80.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("Reading your computer...").size(22.0));
+                        ui.label(RichText::new(crate::i18n::tr("Reading your computer...")).size(22.0));
                         dim(ui, "The first readings take about a second.");
                         ui.add(egui::Spinner::new().size(28.0));
                     });
@@ -651,7 +681,7 @@ impl App {
         let mut open = true;
         let mut recheck = false;
         let mut goto = None;
-        egui::Window::new(RichText::new("Why is my computer slow?").strong().size(16.0))
+        egui::Window::new(RichText::new(crate::i18n::tr("Why is my computer slow?")).strong().size(16.0))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -684,7 +714,7 @@ impl App {
                     }
                 }
                 ui.add_space(S2);
-                egui::CollapsingHeader::new(RichText::new("What else we checked").color(c_dim())).default_open(level != Level::Beginner).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new(crate::i18n::tr("What else we checked")).color(c_dim())).default_open(level != Level::Beginner).show(ui, |ui| {
                     for (t, ok) in &w.ruled_out {
                         ui.horizontal(|ui| {
                             status_icon(ui, if *ok { Sev::Good } else { Sev::Warn }, 15.0);

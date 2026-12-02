@@ -95,7 +95,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             why.headline = format!("Your computer is too hot, so it is running at {}% speed.", l);
             why.b = "To protect itself from heat, your computer has slowed its processor down. Everything feels sluggish until it cools off.".into();
             why.i = format!("The thermal governor limits the CPU to {}% of normal speed. {} is currently the heaviest program, so it is adding to the heat.", l, top_cpu_app);
-            why.a = format!("pmset -g therm reports CPU_Speed_Limit = {}. kernel_task injects idle cycles to cut package power. CPU 10 s mean {:.0}%, load {:.2}/core.", l, cpu, load_ratio);
+            why.a = format!("The processor clock is held at {}% of its hardware maximum (cpufreq and thermal-throttle counters). CPU 10 s mean {:.0}%, load {:.2}/core.", l, cpu, load_ratio);
             why.evidence.push(format!("Thermal speed limit is {}% (normal is 100%)", l));
             why.evidence.push(format!("CPU averaged {:.0}% over the last 10 s", cpu));
             why.steps = vec!["Put the computer on a hard, flat surface and keep the vents clear.".into(), format!("Quit {} or other heavy apps for a while.", top_cpu_app), "Avoid direct sunlight; give it a few minutes to cool.".into()];
@@ -126,7 +126,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             } else {
                 why.headline = format!("{} is using most of the processor ({}).", n, v);
                 why.b = format!("The app {} is working very hard and leaving little thinking power for everything else.", n);
-                why.steps = vec![format!("Switch to {} and check what it is doing; finish or cancel the task.", n), format!("If it is stuck, quit {} (Cmd+Q) or use End process in Processes.", n)];
+                why.steps = vec![format!("Switch to {} and check what it is doing; finish or cancel the task.", n), format!("If it is stuck, quit {} from its menu or use End in Processes.", n)];
             }
             why.i = format!("CPU averaged {:.0}% over 10 s with load {:.2} per core. {} is using {}.", cpu, load_ratio, n, v);
             why.a = format!("10 s mean utilisation {:.1}% over {} logical cores; load {:.2}/{:.2}/{:.2}. Top group {}: {}. Others: {}.", cpu, s.cores.len(), s.load.0, s.load.1, s.load.2, n, v, cpu_top.iter().skip(1).map(|(a, b)| format!("{} {}", a, b)).collect::<Vec<_>>().join(", "));
@@ -141,7 +141,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             why.headline = format!("The drive is almost full ({} free), which slows everything down.", bytes(free_b));
             why.b = "When a drive is nearly full, your computer struggles to find room for temporary files and memory overflow, so it slows down.".into();
             why.i = format!("Only {:.0}% of the drive is free ({}). The system needs headroom for swap, caches and snapshots.", free_pct, bytes(free_b));
-            why.a = format!("{} available of {} on {}. APFS needs free space for copy-on-write, local snapshots and the VM swap files.", bytes(free_b), root.map(|d| bytes(d.total)).unwrap_or_default(), root.map(|d| d.mount.clone()).unwrap_or_default());
+            why.a = format!("{} available of {} on {}. Copy-on-write file systems such as btrfs need free space to work, and snapshots keep the old data of deleted files.", bytes(free_b), root.map(|d| bytes(d.total)).unwrap_or_default(), root.map(|d| d.mount.clone()).unwrap_or_default());
             why.evidence.push(format!("Free space: {} ({:.1}%)", bytes(free_b), free_pct));
             why.steps = vec!["Open the Cleanup tab and review the biggest files and duplicates.".into(), "Move large files you rarely use to an external drive.".into()];
             why.tab = Some(Tab::Cleanup);
@@ -161,7 +161,7 @@ pub fn analyse(s: &Snapshot, slow: &Slow, h: &History) -> Why {
             why.headline = "Many programs are waiting for their turn, even though the processor is not maxed out.".into();
             why.b = "Lots of tasks are queued up. That usually means something is waiting on the drive or on another slow resource.".into();
             why.i = format!("Load is {:.2} per core while CPU is only {:.0}%. Tasks are queued but not computing.", load_ratio, cpu);
-            why.a = format!("loadavg {:.2} with {:.0}% CPU suggests threads blocked in uninterruptible I/O or lock contention; check disk and swap activity (iostat, vm_stat).", s.load.0, cpu);
+            why.a = format!("loadavg {:.2} with {:.0}% CPU suggests threads blocked in uninterruptible I/O or lock contention; check disk and swap activity (iostat, vmstat 1).", s.load.0, cpu);
             why.evidence.push(format!("Load per core: {:.2}", load_ratio));
             why.evidence.push(format!("CPU: {:.0}%", cpu));
             why.steps = vec!["Check the Storage tab for heavy disk activity.".into(), "Restart the app that feels slow.".into()];
