@@ -7,6 +7,7 @@ pub mod collect;
 pub mod crashes;
 pub mod data;
 pub mod diagnostics;
+pub mod events;
 pub mod history;
 pub mod icon;
 pub mod knowledge;
@@ -14,8 +15,10 @@ pub mod level;
 pub mod metric;
 pub mod linux;
 pub mod nemo;
+pub mod recorder;
 pub mod report;
 pub mod state;
+pub mod store;
 pub mod why;
 
 #[cfg(test)]

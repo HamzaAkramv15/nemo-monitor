@@ -8,5 +8,7 @@ description = "Nemo Monitor without a window: the collectors, the history, the e
 sysinfo = "0.33"
 plist = "1"
 serde_json = "1"
+# one file, the history of the machine (WAL); SQLite is compiled in, nothing to install
+rusqlite = { version = "0.32", features = ["bundled"] }
 # the paths and the time of the Nemo desktop (the same files every Nemo app reads)
 nemo-px = { git = "https://github.com/HamzaAkramv15/nemo", tag = "px-v3.2.2" }
