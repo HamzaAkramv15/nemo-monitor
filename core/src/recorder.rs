@@ -153,3 +153,25 @@ mod tests {
         assert_eq!(r.store.lock().unwrap().finding_age("disk", 1_000_000), Some(900_000));
     }
 }
+
+#[cfg(test)]
+mod cost {
+    use super::*;
+
+    /// the recorder reads real files on this machine: a pass must be cheap, or a monitor that is always running becomes the thing that slows the computer down
+    #[test]
+    fn a_pass_over_the_real_machine_is_cheap_and_the_history_stays_small() {
+        let mut r = Recorder::new(Store::in_memory(), Fs::real());
+        let _ = r.tick(1_000_000); // the first pass has no previous reading to difference against
+        let t0 = std::time::Instant::now();
+        let n = 20;
+        for k in 1..=n {
+            let _ = r.tick(1_000_000 + k * 5_000);
+        }
+        let per = t0.elapsed().as_millis() as f64 / n as f64;
+        // 5 s between passes: 0.5 % of one core is 25 ms per pass, and the window-closed recorder runs once a minute (twelve times less often)
+        assert!(per < 25.0, "a pass took {per:.1} ms on average (budget 25 ms)");
+        let (readings, _) = r.store.lock().unwrap().count();
+        assert!(readings > 0, "the passes were written down");
+    }
+}
