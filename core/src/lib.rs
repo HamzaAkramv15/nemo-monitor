@@ -19,6 +19,7 @@ pub mod metric;
 pub mod linux;
 pub mod nemo;
 pub mod prefs;
+pub mod procact;
 pub mod recorder;
 pub mod report;
 pub mod state;

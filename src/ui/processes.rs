@@ -560,6 +560,28 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
             st.confirm = Some(p.lead.pid);
         }
     });
+    if !grouped {
+        use nemo_monitor_core::procact::{self as pa, Action};
+        let pid = p.lead.pid;
+        let mine = pa::my_uid();
+        let protected = info.safety == Safety::Never;
+        let mut act: Option<(Action, &str)> = None;
+        ui.horizontal_wrapped(|ui| {
+            for (a, label, tip) in [(Action::Pause, "Pause", "Freeze it where it is; Resume continues it."), (Action::Resume, "Resume", "Continue a paused process."), (Action::Nice(10), "Lower priority", "Let other programs go first (niceness 10). It only slows this one when the computer is busy."), (Action::ForceEnd, "Force end", "Ends it at once without letting it save. Use only if End does not work.")] {
+                let ok = pa::check(a, pid, std::process::id(), pa::owner_of(pid), mine, protected);
+                let r = ui.add_enabled(ok.is_ok(), egui::Button::new(label)).on_hover_text(match &ok { Ok(()) => tip.to_string(), Err(e) => e.text().to_string() });
+                if r.clicked() {
+                    act = Some((a, label));
+                }
+            }
+        });
+        if let Some((a, label)) = act {
+            st.msg = Some(match pa::run(a, pid) {
+                Ok(()) => (format!("{label}: done for {} (pid {pid}).", p.lead.name), Instant::now(), true),
+                Err(e) => (format!("{label} failed: {e}"), Instant::now(), false),
+            });
+        }
+    }
 }
 
 // ---------------------------------------------------------------- advanced inspector
