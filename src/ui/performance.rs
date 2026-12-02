@@ -17,7 +17,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut PerfState, _goto: &mut super::Goto) {
     if st.window == 0 {
         st.window = 120;
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         // the tab bar is the page's own (Processor / Memory / Graphics / Storage / Network / Power & heat, in the header); here only the time window
         let ask = match st.tab { 0 => ("slow", "Why is it slow?"), 1 => ("memory", "Why is memory filling up?"), _ => ("hot", "Why is it hot?") };
         if small_btn(ui, crate::i18n::tr(ask.1)).clicked() {
@@ -26,10 +26,12 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut PerfState, _goto: &mut super::Goto) {
         if st.tab == 2 && small_btn(ui, crate::i18n::tr("What is draining the battery?")).clicked() {
             super::request(ui.ctx(), super::Req::Investigate("battery"));
         }
-        ui.add_space(14.0);
-        dim(ui, "History:");
-        if let Some(i) = chips(ui, &["1 min", "2 min", "5 min"], match st.window { 60 => 0, 120 => 1, _ => 2 }, c_cyan()) {
-            st.window = [60, 120, 300][i];
+        if st.tab < 2 {
+            ui.add_space(14.0);
+            dim(ui, "History:");
+            if let Some(i) = chips(ui, &["1 min", "2 min", "5 min"], match st.window { 60 => 0, 120 => 1, _ => 2 }, c_cyan()) {
+                st.window = [60, 120, 300][i];
+            }
         }
     });
     ui.add_space(8.0);
@@ -272,9 +274,6 @@ fn power(ui: &mut Ui, c: &Ctx) {
                         }
                     });
                 });
-                if small_btn(ui, tr("What is draining the battery?")).clicked() {
-                    crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("battery"));
-                }
             }
         }
     });

@@ -62,6 +62,14 @@ pub fn tr(s: &str) -> &str {
     }
 }
 
+/// "about 7.3 GB" → "около 7,3 GB": the leading word is translated, the number is left as it is
+pub fn tr_about(s: &str) -> String {
+    match s.strip_prefix("about ") {
+        Some(rest) => format!("{} {}", tr("about"), rest),
+        None => s.to_string(),
+    }
+}
+
 /// translate the English template, then put the values in: `trf("{} of {} in use", &[a, b])`
 pub fn trf(template: &str, args: &[&str]) -> String {
     let mut out = String::new();

@@ -311,6 +311,8 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
             arc(ui, a0, a1, c_raised(), None);
         }
     }
+    let centre = crate::i18n::tr(centre);
+    let sub = crate::i18n::tr(sub);
     let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
     ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
     ui.painter().text(c + vec2(0.0, size * 0.15), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.105), c_dim());
@@ -576,8 +578,9 @@ pub fn split(ui: &mut Ui, min_list: f32, min_detail: f32, list: impl FnOnce(&mut
         });
     } else {
         let w = avail.x;
-        ui.allocate_ui_with_layout(vec2(w, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            list(ui, w, (avail.y * 0.55).max(260.0));
+        let lh = (avail.y * 0.6).clamp(380.0, 560.0);
+        ui.allocate_ui_with_layout(vec2(w, lh), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            list(ui, w, lh);
         });
         ui.add_space(S3);
         detail(ui, w);

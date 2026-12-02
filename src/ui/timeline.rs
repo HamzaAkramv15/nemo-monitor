@@ -124,7 +124,7 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level:
             let (lo, hi) = (pts.iter().map(|p| p.min).fold(f64::MAX, f64::min), pts.iter().map(|p| p.max).fold(f64::MIN, f64::max));
             let avg = pts.iter().map(|p| p.avg).sum::<f64>() / pts.len() as f64;
             match level {
-                Level::Beginner => dim(ui, format!("Usually around {}, at worst {}.", fmt(avg, unit), fmt(hi, unit))),
+                Level::Beginner => dim(ui, crate::i18n::trf("Usually around {}, at worst {}.", &[&fmt(avg, unit), &fmt(hi, unit)])),
                 Level::Intermediate => dim(ui, format!("lowest {} · average {} · highest {}", fmt(lo, unit), fmt(avg, unit), fmt(hi, unit))),
                 Level::Advanced => {
                     let mut v: Vec<f64> = pts.iter().map(|p| p.avg).collect();

@@ -91,7 +91,9 @@ fn pal() -> Palette {
 
 /// read the desktop's style files again (also when the palette changed while the monitor was open)
 pub fn reload() {
-    let look = nemo_px::look::Look::load("monitor");
+    // NEMO_MONITOR_THEME=light|dark forces a theme (for testing); otherwise the desktop's own
+    let forced = std::env::var("NEMO_MONITOR_THEME").ok().map(|t| t == "light");
+    let look = nemo_px::look::Look::load_mode("monitor", forced);
     // the language of the desktop (NEMO_MONITOR_LANG overrides it, for testing)
     crate::i18n::set(&std::env::var("NEMO_MONITOR_LANG").unwrap_or_else(|_| look.lang.clone()));
     if let Ok(mut g) = PAL.write() {

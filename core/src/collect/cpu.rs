@@ -85,7 +85,7 @@ pub fn collect(fs: &Fs, prev: Option<&Raw>, at: u64) -> (Vec<Metric>, Raw) {
                 None => v.push(Metric::gone("cpu.power.pkg_w", "CPU package power", Unit::Watt, "intel-rapl energy_uj", "needs two readings: wait one interval", at)),
             }
         }
-        Err(State::Denied { .. }) => v.push(Metric::denied("cpu.power.pkg_w", "CPU package power", Unit::Watt, "intel-rapl energy_uj", "the energy counter is readable by root only", "sudo chmod a+r /sys/class/powercap/intel-rapl:0/energy_uj (lasts until the next boot)", at)),
+        Err(State::Denied { .. }) => v.push(Metric::denied("cpu.power.pkg_w", "CPU package power", Unit::Watt, "intel-rapl energy_uj", "the energy counter is readable by root only", "sudo chmod a+r /sys/class/powercap/intel-rapl:0/energy_uj", at)),
         Err(st) => v.push(from_state("cpu.power.pkg_w", "CPU package power", Unit::Watt, "intel-rapl energy_uj", st, at)),
     }
     (v, raw)

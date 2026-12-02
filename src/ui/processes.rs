@@ -159,7 +159,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         }
         ui.checkbox(&mut st.only_mine, crate::i18n::tr("Only my own"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            dim(ui, format!("{} processes", c.snap.procs.len()));
+            dim(ui, crate::i18n::trf("{} processes", &[&c.snap.procs.len().to_string()]));
         });
     });
     if let Some((m, t, ok)) = &st.msg {

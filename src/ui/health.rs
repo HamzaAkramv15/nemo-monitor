@@ -169,8 +169,15 @@ impl HealthState {
 /// the doctor's own rows (what is wrong, in its words) that belong to a finding: the section whose title shares a word with it, only the rows that are not fine
 fn doctor_rows<'a>(f: &'a Fetched, fi: &nemo::Finding) -> Vec<&'a nemo::Row> {
     let Ok(d) = &f.doctor else { return vec![] };
-    let words: Vec<String> = format!("{} {}", fi.what, fi.id).to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3 && !["there", "problem", "with", "this", "that", "the"].contains(w)).map(|w| w.to_string()).collect();
-    d.sections.iter().filter(|sec| { let t = sec.title.to_lowercase(); words.iter().any(|w| t.contains(w.as_str())) }).flat_map(|sec| sec.rows.iter()).filter(|r| r.st != St::Ok).collect()
+    // the doctor's sections are named after what they check; a finding's id says which one it is about (a few ids have more than one name)
+    let id = fi.id.to_lowercase();
+    let names: Vec<&str> = match id.as_str() {
+        "gpu" | "graphics" | "games" => vec!["graphics", "games", "gpu"],
+        "units" => vec!["services", "units"],
+        "versions" => vec!["versions", "programs", "nemo"],
+        other => vec![other],
+    };
+    d.sections.iter().filter(|sec| { let t = sec.title.to_lowercase(); names.iter().any(|n| t.contains(n)) }).flat_map(|sec| sec.rows.iter()).filter(|r| r.st != St::Ok).collect()
 }
 
 fn copy_btn(ui: &mut Ui, text: &str) {
@@ -185,14 +192,14 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
     let (worst, line) = headline(s.got.as_ref(), s.hidden());
     // ── the answer in one sentence
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             status_chip(ui, worst, match worst {
                 Sev::Good => "Good",
                 Sev::Note => "Note",
                 Sev::Warn => "Attention",
                 Sev::Bad => "Problem",
             });
-            ui.label(RichText::new(&line).size(16.0));
+            ui.add(egui::Label::new(RichText::new(&line).size(16.0)).wrap());
         });
         ui.horizontal(|ui| {
             if let (Some(f), true) = (&s.got, level != Level::Beginner) {
@@ -246,7 +253,7 @@ pub fn show(ui: &mut Ui, s: &mut HealthState, level: crate::level::Level) {
                     inset(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(crate::i18n::tr(if level == Level::Beginner { "How to fix it (paste into a terminal):" } else { "What to do:" })).color(c_dim()));
-                            ui.label(mono(fi.fix.clone()));
+                            ui.add(egui::Label::new(mono(fi.fix.clone())).wrap());
                         });
                         ui.horizontal(|ui| {
                             copy_btn(ui, &fi.fix);

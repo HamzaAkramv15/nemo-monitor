@@ -544,7 +544,11 @@ impl eframe::App for App {
                                 }
                                 Tab::Hardware => ui::hardware::show(ui, &self.env, self.level),
                                 Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs, self.level),
-                                Tab::Performance | Tab::Memory | Tab::Power => ui::performance::show(ui, &c, &mut self.perf, &mut goto),
+                                Tab::Performance | Tab::Memory | Tab::Power => {
+                                    // the tab bar in the header is the one choice: this page follows it
+                                    self.perf.tab = match other { Tab::Performance => 0, Tab::Memory => 1, _ => 2 };
+                                    ui::performance::show(ui, &c, &mut self.perf, &mut goto)
+                                }
                                 Tab::Graphics => ui::graphics::show(ui, &c, &mut goto),
                                 Tab::Storage | Tab::Cleanup => {
                                     ui::storage::show(ui, &c, &mut self.storage);

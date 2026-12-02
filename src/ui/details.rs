@@ -111,7 +111,7 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut DetailState, level: crate::level::L
     if level == Level::Beginner {
         dim(ui, "The things worth knowing, in plain words. Switch to Technical or Advanced for every reading.");
     } else {
-        dim(ui, format!("{} readings · the last pass took {} ms · {}", env.latest.len(), env.last_tick_ms, if env.recording { "recording to the history file" } else { "history kept in memory while this window is open (Settings: turn recording on to keep it)" }));
+        dim(ui, crate::i18n::trf("{} readings · the last pass took {} ms · {}", &[&env.latest.len().to_string(), &env.last_tick_ms.to_string(), crate::i18n::tr(if env.recording { "recording to the history file" } else { "history kept in memory while this window is open (turn on the history switch on the History page to keep it)" })]));
     }
     ui.add_space(S2);
     for (title, prefixes, open) in GROUPS {

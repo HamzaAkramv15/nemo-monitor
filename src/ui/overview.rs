@@ -24,9 +24,10 @@ pub fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     }
     let (sev, line) = super::health::headline(Some(f), 0);
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        // wrapped: a long sentence takes the line, and the button goes under it instead of off the edge
+        ui.horizontal_wrapped(|ui| {
             status_icon(ui, sev, 18.0);
-            ui.add(egui::Label::new(RichText::new(format!("Desktop: {line}")).size(15.0)).wrap());
+            ui.add(egui::Label::new(RichText::new(format!("{} {line}", crate::i18n::tr("Desktop:"))).size(15.0)).wrap());
             if sev != Sev::Good && small_btn(ui, "Open health").clicked() {
                 *goto = Some(Tab::Health);
             }
@@ -85,6 +86,11 @@ pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             sensors_card(ui, c);
         }
     }
+}
+
+/// "about 7 GB" with the "about" in the current language
+fn words_bytes(n: u64) -> String {
+    crate::i18n::tr_about(&level::bytes_words(n))
 }
 
 fn mem_pct(c: &Ctx) -> f32 {
@@ -168,15 +174,15 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     };
     columns(ui, 2, |cols| {
-        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), format!("Your computer's brain is {}.", words(cpu / 100.0, "mostly resting", "working steadily", "working very hard")), Tab::Performance, "slow", goto);
-        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), format!("{} of {} is in use. Memory the system keeps to work faster does not count as used.", level::bytes_words(s.mem_used), level::bytes_words(s.mem_total)), Tab::Memory, "memory", goto);
+        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), crate::i18n::trf("Your computer's brain is {}.", &[crate::i18n::tr(words(cpu / 100.0, "mostly resting", "working steadily", "working very hard"))]), Tab::Performance, "slow", goto);
+        tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, load_color(mp, 75.0, 90.0), words(mp / 100.0, "Roomy", "Filling", "Full"), crate::i18n::trf("{} of {} is in use. Memory the system keeps to work faster does not count as used.", &[&words_bytes(s.mem_used), &words_bytes(s.mem_total)]), Tab::Memory, "memory", goto);
     });
     ui.add_space(S2);
     columns(ui, 2, |cols| {
         let free = disk.map(|d| level::bytes_words(d.avail)).unwrap_or_default();
-        tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), format!("{} still free on your drive.", free), Tab::Storage, "disk", goto);
+        tile(&mut cols[0], Icon::Storage, "Storage", disk_used / 100.0, load_color(disk_used, 82.0, 92.0), words(disk_used / 100.0, "Plenty", "Filling", "Nearly full"), crate::i18n::trf("{} still free on your drive.", &[&crate::i18n::tr_about(&free)]), Tab::Storage, "disk", goto);
         let up = s.net_rx_bps + s.net_tx_bps;
-        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), c_info(), if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { format!("Downloading {}.", level::rate(s.net_rx_bps)) } else { "Hardly any internet traffic right now.".to_string() }, Tab::Network, "network", goto);
+        tile(&mut cols[1], Icon::Network, "Internet", (up as f32 / 5e6).min(1.0), c_info(), if up > 100_000 { "Active" } else { "Quiet" }, if up > 100_000 { crate::i18n::trf("Downloading {}.", &[&level::rate(s.net_rx_bps)]) } else { crate::i18n::tr("Hardly any internet traffic right now.").to_string() }, Tab::Network, "network", goto);
     });
     ui.add_space(S3);
 

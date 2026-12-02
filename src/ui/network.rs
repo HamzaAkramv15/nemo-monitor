@@ -245,7 +245,7 @@ fn net_advanced(ui: &mut Ui, c: &Ctx, st: &mut NetState) {
         section(ui, Icon::Processes, "Sockets");
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut st.filter).hint_text(crate::i18n::tr("Filter by process, address, state")).desired_width(300.0));
-            dim(ui, format!("{} sockets (your own processes; others need administrator rights)", c.slow.conns.len()));
+            dim(ui, crate::i18n::trf("{} sockets (your own processes; others need administrator rights)", &[&c.slow.conns.len().to_string()]));
         });
         ui.add_space(S1);
         let q = st.filter.to_lowercase();
