@@ -7,6 +7,7 @@ pub mod disk;
 pub mod gpu;
 pub mod hw;
 pub mod memory;
+pub mod net;
 pub mod power;
 pub mod sensors;
 

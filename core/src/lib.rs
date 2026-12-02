@@ -2,6 +2,7 @@
 //! explanations say what it means, `nemo` asks the desktop about its own health. The app (a separate crate) only draws this.
 //! Nothing in here may depend on a UI crate: `cargo tree -p nemo-monitor-core` shows no egui, and a test checks it.
 
+pub mod anomaly;
 pub mod cleanup;
 pub mod collect;
 pub mod crashes;
@@ -10,6 +11,7 @@ pub mod diagnostics;
 pub mod events;
 pub mod history;
 pub mod icon;
+pub mod investigate;
 pub mod knowledge;
 pub mod level;
 pub mod metric;

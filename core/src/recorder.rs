@@ -2,7 +2,7 @@
 //! health and tidies the file. The window ticks every five seconds while it is open; the background recorder (a systemd user service) ticks once a minute and
 //! stays quiet while a window is open, so the same second is never written twice. The costs of a tick are part of what the monitor shows.
 
-use crate::collect::{cpu, disk, gpu, memory, power, sensors};
+use crate::collect::{cpu, disk, gpu, memory, net, power, sensors};
 use crate::metric::{Fs, Metric};
 use crate::store::{Event, Store};
 
@@ -11,6 +11,7 @@ pub struct Recorder {
     fs: Fs,
     cpu_raw: Option<cpu::Raw>,
     disk_raw: Option<disk::Raw>,
+    net_raw: Option<net::Raw>,
     last_ac: Option<f64>,
     last_throttle: Option<f64>,
     last_health_ms: i64,
@@ -26,7 +27,7 @@ fn find<'a>(v: &'a [Metric], id: &str) -> Option<&'a Metric> {
 
 impl Recorder {
     pub fn new(store: Store, fs: Fs) -> Recorder {
-        Recorder { store, fs, cpu_raw: None, disk_raw: None, last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
+        Recorder { store, fs, cpu_raw: None, disk_raw: None, net_raw: None, last_ac: None, last_throttle: None, last_health_ms: 0, last_tidy_ms: 0, last_crash_ms: 0, keep_days: 365 }
     }
 
     /// read the fast collectors and write them; returns what was read (for the screens). Events from changes are written too.
@@ -42,6 +43,9 @@ impl Recorder {
         self.disk_raw = Some(draw);
         all.extend(d);
         all.extend(power::collect(&self.fs, at));
+        let (n, nraw) = net::collect(&self.fs, self.net_raw.as_ref(), at);
+        self.net_raw = Some(nraw);
+        all.extend(n);
         all.extend(gpu::collect(&self.fs, at));
         let _ = self.store.append(&all);
         if let Some(m) = find(&all, "cpu.throttle.count") {
