@@ -308,6 +308,31 @@ pub fn spawn(shared: SharedRef, ctx: Repaint) {
     std::thread::spawn(move || crash_loop(shared, ctx));
 }
 
+fn demo_mode() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NEMO_MONITOR_DEMO").is_ok())
+}
+
+/// a stand-in name for a program that is not part of the system (see `demo_mode`); the system's own programs and kernel threads keep theirs
+pub fn demo_rename(name: String, exe: String, cmd: String) -> (String, String, String) {
+    const POOL: &[&str] = &["firefox", "code", "kitty", "thunderbird", "libreoffice", "gimp", "obs", "inkscape", "blender", "krita", "vlc", "audacity", "evince", "telegram", "spotify", "okular"];
+    if exe.is_empty() || exe.starts_with("/usr/lib/systemd") || exe.starts_with("/usr/sbin") || exe.starts_with("/usr/libexec") {
+        return (name, exe, cmd);
+    }
+    let probe = ProcInfo { name: name.clone(), exe: exe.clone(), ..Default::default() };
+    let info = crate::knowledge::describe(&probe);
+    if crate::knowledge::is_known(&name) && matches!(info.kind, crate::knowledge::Kind::System | crate::knowledge::Kind::Background) {
+        return (name, exe, cmd);
+    }
+    let mut h = 1469598103934665603u64;
+    for b in name.bytes() {
+        h = (h ^ b as u64).wrapping_mul(1099511628211);
+    }
+    let n = POOL[(h % POOL.len() as u64) as usize].to_string();
+    let e = format!("/usr/bin/{n}");
+    (n, e.clone(), e)
+}
+
 fn fast_loop(shared: SharedRef, ctx: Repaint) {
     let mut sys = System::new();
     let mut users = Users::new_with_refreshed_list();
@@ -370,6 +395,9 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
                 .and_then(|u| users.get_user_by_id(u))
                 .map(|u| u.name().to_string())
                 .unwrap_or_default();
+            // NEMO_MONITOR_DEMO=1 (for the pictures in the README): the names of programs that are not the system's own are replaced by common application names, so a
+            // screenshot does not show what is running on the machine it was taken on
+            let (name, exe, cmd) = if demo_mode() { demo_rename(name, exe, cmd) } else { (name, exe, cmd) };
             let app = app_group(&exe, &name);
             procs.push(ProcInfo {
                 pid: pid.as_u32(),
@@ -1024,5 +1052,19 @@ mod thread_tests {
             // on a real machine most of what sysinfo lists are threads
             assert!(programs < all, "{programs} of {all}: nothing was filtered");
         }
+    }
+}
+
+#[cfg(test)]
+mod demo_tests {
+    use super::*;
+
+    #[test]
+    fn demo_names_hide_what_runs_but_keep_the_system_and_the_kernel() {
+        let (n, e, _) = demo_rename("Setup.tmp".into(), "/home/h/Games/Setup.tmp".into(), String::new());
+        assert!(!n.contains("Setup") && e == format!("/usr/bin/{n}"), "{n} {e}");
+        assert_eq!(demo_rename("kworker/1:1".into(), String::new(), String::new()).0, "kworker/1:1");
+        assert_eq!(demo_rename("systemd".into(), "/usr/lib/systemd/systemd".into(), String::new()).0, "systemd");
+        assert_eq!(demo_rename("Setup.tmp".into(), "/x/Setup.tmp".into(), String::new()).0, demo_rename("Setup.tmp".into(), "/y/Setup.tmp".into(), String::new()).0, "the same name always maps to the same stand-in");
     }
 }

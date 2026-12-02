@@ -569,7 +569,8 @@ impl eframe::App for App {
                                     if open {
                                         h = h.open(Some(true));
                                     }
-                                    h.show(ui, |ui| ui::cleanup::show(ui, &c, &mut self.cleanup));
+                                    let r = h.show(ui, |ui| ui::cleanup::show(ui, &c, &mut self.cleanup));
+                                    crate::drive::reg("Free up space", r.header_response.rect);
                                 }
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),
                                 Tab::History => {
