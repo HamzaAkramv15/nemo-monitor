@@ -132,3 +132,21 @@ pub fn memory_color(c: &Ctx) -> eframe::egui::Color32 {
         Sev::Bad => crate::theme::c_bad(),
     }
 }
+
+const SELECT_ID: &str = "nemo_monitor_select_app";
+
+/// ask the Processes page to select an application (by the name it groups under); `take_select` hands it over once
+pub fn select_app(ctx: &eframe::egui::Context, app: &str) {
+    ctx.data_mut(|d| d.insert_temp(eframe::egui::Id::new(SELECT_ID), app.to_string()));
+}
+
+pub fn take_select(ctx: &eframe::egui::Context) -> Option<String> {
+    ctx.data_mut(|d| {
+        let id = eframe::egui::Id::new(SELECT_ID);
+        let v: Option<String> = d.get_temp(id);
+        if v.is_some() {
+            d.remove::<String>(id);
+        }
+        v
+    })
+}

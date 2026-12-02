@@ -172,6 +172,11 @@ const K: &[Known] = &[
         b: "Runs Windows programs on Linux. It stays while a Windows program is open.", i: "The Wine server that coordinates the Windows programs in one prefix.", a: "wineserver: one per Wine prefix; quitting it ends every Windows program in that prefix." },
 ];
 
+/// does the knowledge base have its own entry for this program (by name), as opposed to a description made up from the path
+pub fn is_known(name: &str) -> bool {
+    K.iter().any(|k| k.name == name)
+}
+
 /// kernel threads and the like: no executable, owned by root, names the kernel gives itself
 fn kernel_thread(p: &ProcInfo) -> bool {
     let n = p.name.as_str();

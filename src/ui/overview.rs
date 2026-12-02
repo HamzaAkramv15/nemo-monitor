@@ -16,6 +16,15 @@ use crate::theme::*;
 use crate::widgets::*;
 
 /// the desktop's own health in one line, on top of the overview: the same sentence as the Health page, and a way in
+/// an application name that opens it in Processes
+fn app_link(ui: &mut Ui, name: &str, goto: &mut Goto) {
+    let r = ui.add(egui::Label::new(RichText::new(name).strong()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Show in Processes"));
+    if r.clicked() {
+        super::select_app(ui.ctx(), name);
+        *goto = Some(Tab::Processes);
+    }
+}
+
 pub fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     // nothing to say until the first answer, and nothing when this is not a Nemo desktop (no shell to ask)
     let Some(f) = c.health else { return };
@@ -196,7 +205,11 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                     // the value keeps its room on the right, the name takes what is left and is cut with … instead of running over it
                     let right = ui.painter().layout_no_wrap(val.clone(), egui::FontId::proportional(13.0), c_text()).size().x + 8.0;
                     let room = (ui.available_width() - right).max(40.0);
-                    ui.add_sized([room, 18.0], egui::Label::new(RichText::new(name)).truncate());
+                    let r = ui.add_sized([room, 18.0], egui::Label::new(RichText::new(&name)).truncate().sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::tr("Show in Processes"));
+                    if r.clicked() {
+                        super::select_app(ui.ctx(), &name);
+                        *goto = Some(Tab::Processes);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(val);
                     });
@@ -296,7 +309,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             small_caps(ui, "By CPU");
             for (n, v, _) in top(c, 4, |p| p.cpu as f64) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(n).strong());
+                    app_link(ui, &n, goto);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(mono(format!("{:.1}%", v))));
                 });
             }
@@ -304,7 +317,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             small_caps(ui, "By memory");
             for (n, v, _) in top(c, 4, |p| p.mem as f64) {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(n).strong());
+                    app_link(ui, &n, goto);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(mono(level::bytes(v as u64))));
                 });
             }
