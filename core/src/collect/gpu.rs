@@ -1,0 +1,221 @@
+//! GPUs: which graphics devices are on the PCI bus, which one is awake, their load, clock, memory and temperature where the driver says. A hybrid laptop
+//! has two: the dedicated one may be asleep (runtime-suspended) or switched off by the firmware (ASUS "Eco" mode). Both are **normal states**, shown as such, never
+//! as an error, and a suspended card is never woken just to read it (no `nvidia-smi` while it sleeps).
+
+use super::slug;
+use crate::metric::{from_state, Fs, Metric, Unit};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gpu {
+    pub pci: String,
+    pub vendor: &'static str,
+    pub driver: Option<String>,
+    /// runtime power state: Some(true) active, Some(false) suspended, None unknown
+    pub awake: Option<bool>,
+    pub boot_vga: bool,
+}
+
+fn vendor_of(id: &str) -> &'static str {
+    match id.trim().trim_start_matches("0x").to_lowercase().as_str() {
+        "8086" => "intel",
+        "10de" => "nvidia",
+        "1002" | "1022" => "amd",
+        _ => "other",
+    }
+}
+
+pub fn scan(fs: &Fs) -> Vec<Gpu> {
+    let mut v = vec![];
+    for d in fs.list("sys/bus/pci/devices") {
+        let base = format!("sys/bus/pci/devices/{d}");
+        if !fs.read(&format!("{base}/class")).is_ok_and(|c| c.trim_start_matches("0x").starts_with("03")) {
+            continue;
+        }
+        let driver = std::fs::read_link(fs.path(&format!("{base}/driver"))).ok().and_then(|l| l.file_name().map(|n| n.to_string_lossy().to_string()));
+        let awake = fs.read(&format!("{base}/power/runtime_status")).ok().map(|s| s == "active");
+        v.push(Gpu { pci: d.clone(), vendor: vendor_of(&fs.read(&format!("{base}/vendor")).unwrap_or_default()), driver, awake, boot_vga: fs.read(&format!("{base}/boot_vga")).is_ok_and(|b| b == "1") });
+    }
+    v
+}
+
+/// `nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader,nounits`
+pub fn parse_nvidia(csv: &str) -> Option<(f64, f64, f64, f64, Option<f64>)> {
+    let f: Vec<&str> = csv.lines().next()?.split(',').map(|x| x.trim()).collect();
+    if f.len() < 4 {
+        return None;
+    }
+    let n = |i: usize| f.get(i).and_then(|x| x.parse::<f64>().ok());
+    Some((n(0)?, n(1)?, n(2)?, n(3)?, n(4)))
+}
+
+pub fn collect(fs: &Fs, at: u64) -> Vec<Metric> {
+    let gpus = scan(fs);
+    let mut v = vec![];
+    for g in &gpus {
+        let id = |w: &str| format!("gpu.{}.{w}", slug(&g.pci));
+        let name = format!("{} graphics ({})", match g.vendor { "intel" => "Intel", "nvidia" => "NVIDIA", "amd" => "AMD", _ => "Other" }, g.pci);
+        let dev = format!("sys/bus/pci/devices/{}", g.pci);
+        match g.awake {
+            Some(a) => v.push(Metric::ok(id("awake"), format!("{name} · awake"), if a { 1.0 } else { 0.0 }, Unit::Flag, "pci power/runtime_status", at)),
+            None => v.push(from_state(id("awake"), format!("{name} · awake"), Unit::Flag, "pci power/runtime_status", crate::metric::State::Unavailable("no runtime power state".into()), at)),
+        }
+        // never read a card that sleeps: reading wakes it, and the battery pays
+        if g.awake == Some(false) {
+            continue;
+        }
+        match g.vendor {
+            "amd" => {
+                if let Ok(b) = fs.num(&format!("{dev}/gpu_busy_percent")) {
+                    v.push(Metric::ok(id("busy_pct"), format!("{name} · busy"), b, Unit::Percent, "amdgpu gpu_busy_percent", at));
+                }
+                if let (Ok(u), Ok(t)) = (fs.num(&format!("{dev}/mem_info_vram_used")), fs.num(&format!("{dev}/mem_info_vram_total"))) {
+                    v.push(Metric::ok(id("vram_used"), format!("{name} · video memory used"), u, Unit::Bytes, "amdgpu mem_info_vram_used", at));
+                    v.push(Metric::ok(id("vram_total"), format!("{name} · video memory"), t, Unit::Bytes, "amdgpu mem_info_vram_total", at));
+                }
+            }
+            "intel" => {
+                // the render clock of the first card that has it (i915: gt_cur_freq_mhz; xe/new i915: gt/gt0/rps_cur_freq_mhz)
+                let card = fs.list(&format!("{dev}/drm")).into_iter().find(|c| c.starts_with("card"));
+                if let Some(c) = card {
+                    for rel in [format!("{dev}/drm/{c}/gt_cur_freq_mhz"), format!("{dev}/drm/{c}/gt/gt0/rps_cur_freq_mhz")] {
+                        if let Ok(f) = fs.num(&rel) {
+                            v.push(Metric::ok(id("freq_mhz"), format!("{name} · clock"), f, Unit::Megahertz, "drm gt freq", at));
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        // the card's own thermometer
+        for h in fs.list(&format!("{dev}/hwmon")) {
+            if let Ok(t) = fs.num(&format!("{dev}/hwmon/{h}/temp1_input")) {
+                if t > 0.0 {
+                    v.push(Metric::ok(id("temp"), format!("{name} · temperature"), t / 1000.0, Unit::Celsius, "hwmon temp1_input", at));
+                    break;
+                }
+            }
+        }
+    }
+    // the dedicated card, in words: present and awake, asleep, off by the firmware, or none at all
+    let dedicated = gpus.iter().find(|g| matches!(g.vendor, "nvidia") || (g.vendor == "amd" && gpus.len() > 1));
+    let eco = fs.read("sys/devices/platform/asus-nb-wmi/dgpu_disable").ok();
+    let word = match (dedicated, eco.as_deref()) {
+        (Some(g), _) => match (g.driver.is_some(), g.awake) {
+            (false, _) => "present, but no driver is bound to it".to_string(),
+            (true, Some(false)) => "present and asleep to save power (it wakes when a program needs it)".to_string(),
+            _ => "present and awake".to_string(),
+        },
+        (None, Some("1")) => "switched off by the laptop's firmware (Eco mode): normal, it saves battery".to_string(),
+        _ => "this computer has no dedicated graphics card".to_string(),
+    };
+    v.push(Metric::word("gpu.dedicated", "Dedicated graphics card", word, "pci, asus-nb-wmi", at));
+    v
+}
+
+/// the NVIDIA card's load, only when it is on the bus, has a driver and is awake
+pub fn nvidia(g: &Gpu, at: u64) -> Vec<Metric> {
+    if g.vendor != "nvidia" || g.driver.is_none() || g.awake != Some(true) {
+        return vec![];
+    }
+    let o = std::process::Command::new("nvidia-smi").args(["--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw", "--format=csv,noheader,nounits"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
+    let id = |w: &str| format!("gpu.{}.{w}", slug(&g.pci));
+    match o.ok().filter(|o| o.status.success()).and_then(|o| parse_nvidia(&String::from_utf8_lossy(&o.stdout))) {
+        Some((u, mu, mt, t, p)) => {
+            let mut v = vec![
+                Metric::ok(id("busy_pct"), "NVIDIA graphics · busy", u, Unit::Percent, "nvidia-smi", at),
+                Metric::ok(id("vram_used"), "NVIDIA graphics · video memory used", mu * 1024.0 * 1024.0, Unit::Bytes, "nvidia-smi", at),
+                Metric::ok(id("vram_total"), "NVIDIA graphics · video memory", mt * 1024.0 * 1024.0, Unit::Bytes, "nvidia-smi", at),
+                Metric::ok(id("temp"), "NVIDIA graphics · temperature", t, Unit::Celsius, "nvidia-smi", at),
+            ];
+            if let Some(p) = p {
+                v.push(Metric::ok(id("power_w"), "NVIDIA graphics · power", p, Unit::Watt, "nvidia-smi", at));
+            }
+            v
+        }
+        None => vec![Metric::gone(id("busy_pct"), "NVIDIA graphics · busy", Unit::Percent, "nvidia-smi", "nvidia-smi is not installed or did not answer", at)],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collect::tree;
+
+    #[test]
+    fn this_laptop_with_the_dedicated_card_off_reads_as_off_not_as_an_error() {
+        let fs = tree(
+            "gpu1",
+            &[
+                ("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/power/runtime_status", "active\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/boot_vga", "1\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/drm/card1/gt_cur_freq_mhz", "350\n"),
+                ("sys/bus/pci/devices/0000:00:1f.3/class", "0x040300\n"),
+                ("sys/devices/platform/asus-nb-wmi/dgpu_disable", "1\n"),
+            ],
+        );
+        let v = collect(&fs, 1);
+        let d = v.iter().find(|m| m.id == "gpu.dedicated").unwrap();
+        assert!(d.is_ok(), "off by the firmware is a normal state");
+        assert!(d.shown().contains("switched off by the laptop's firmware"), "{}", d.shown());
+        assert_eq!(v.iter().find(|m| m.id == "gpu.0000_00_02_0.freq_mhz").unwrap().value, Some(350.0));
+        assert_eq!(scan(&fs).len(), 1, "an audio device is not a graphics card");
+    }
+
+    #[test]
+    fn a_sleeping_dedicated_card_is_reported_asleep_and_not_woken_to_be_read() {
+        let fs = tree(
+            "gpu2",
+            &[
+                ("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n"),
+                ("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/power/runtime_status", "suspended\n"),
+                ("sys/bus/pci/devices/0000:01:00.0/hwmon/hwmon3/temp1_input", "41000\n"),
+            ],
+        );
+        // the NVIDIA driver is bound to the card (a symlink to the driver, as sysfs has it)
+        let drv = fs.path("sys/bus/pci/drivers/nvidia");
+        std::fs::create_dir_all(&drv).unwrap();
+        std::os::unix::fs::symlink(&drv, fs.path("sys/bus/pci/devices/0000:01:00.0/driver")).unwrap();
+        let g = scan(&fs);
+        assert_eq!(g.len(), 2);
+        let dgpu = g.iter().find(|x| x.vendor == "nvidia").unwrap();
+        assert_eq!(dgpu.awake, Some(false));
+        assert!(nvidia(dgpu, 1).is_empty(), "no nvidia-smi call while the card sleeps");
+        let v = collect(&fs, 1);
+        assert_eq!(v.iter().find(|m| m.id == "gpu.0000_01_00_0.awake").unwrap().value, Some(0.0));
+        assert!(v.iter().all(|m| m.id != "gpu.0000_01_00_0.temp"), "a sleeping card's thermometer is not read either");
+        assert!(v.iter().find(|m| m.id == "gpu.dedicated").unwrap().shown().contains("asleep"));
+    }
+
+    #[test]
+    fn amd_cards_give_load_and_video_memory_and_a_machine_with_no_card_says_so() {
+        let fs = tree(
+            "gpu3",
+            &[
+                ("sys/bus/pci/devices/0000:03:00.0/class", "0x030000\n"),
+                ("sys/bus/pci/devices/0000:03:00.0/vendor", "0x1002\n"),
+                ("sys/bus/pci/devices/0000:03:00.0/gpu_busy_percent", "37\n"),
+                ("sys/bus/pci/devices/0000:03:00.0/mem_info_vram_used", "1073741824\n"),
+                ("sys/bus/pci/devices/0000:03:00.0/mem_info_vram_total", "8589934592\n"),
+            ],
+        );
+        let v = collect(&fs, 1);
+        assert_eq!(v.iter().find(|m| m.id.ends_with(".busy_pct")).unwrap().value, Some(37.0));
+        assert_eq!(v.iter().find(|m| m.id.ends_with(".vram_total")).unwrap().value, Some(8_589_934_592.0));
+        let none = collect(&tree("gpu4", &[]), 1);
+        assert!(none.iter().find(|m| m.id == "gpu.dedicated").unwrap().shown().contains("no dedicated"));
+    }
+
+    #[test]
+    fn nvidia_smi_csv_is_parsed_with_and_without_the_power_column() {
+        assert_eq!(parse_nvidia("12, 1024, 8188, 47, 23.50\n"), Some((12.0, 1024.0, 8188.0, 47.0, Some(23.5))));
+        assert_eq!(parse_nvidia("12, 1024, 8188, 47\n"), Some((12.0, 1024.0, 8188.0, 47.0, None)));
+        assert_eq!(parse_nvidia("12, [N/A], 8188, 47\n"), None, "a column that is not a number: no reading rather than a made-up one");
+        assert_eq!(parse_nvidia(""), None);
+    }
+}

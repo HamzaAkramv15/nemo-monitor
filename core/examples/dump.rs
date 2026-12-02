@@ -6,6 +6,33 @@ use nemo_monitor_core::data;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use nemo_monitor_core::collect::{cpu, disk, gpu, hw, memory, power, sensors};
+use nemo_monitor_core::metric::{now_ms, Fs};
+
+/// the new collectors on this machine, each reading printed as a person would see it
+fn metrics() {
+    let fs = Fs::real();
+    let (_, craw) = cpu::collect(&fs, None, now_ms());
+    let (_, draw) = disk::collect(&fs, None, now_ms());
+    std::thread::sleep(Duration::from_secs(2));
+    let at = now_ms();
+    let mut all = vec![];
+    all.extend(cpu::collect(&fs, Some(&craw), at).0);
+    all.extend(sensors::collect(&fs, at));
+    all.extend(memory::collect(&fs, at));
+    all.extend(disk::collect(&fs, Some(&draw), at).0);
+    all.extend(power::collect(&fs, at));
+    all.extend(gpu::collect(&fs, at));
+    println!("\n── metrics ({}) ──", all.len());
+    for m in &all {
+        println!("{:<34} {:<9} {}", m.id, if m.is_ok() { "ok" } else { "—" }, m.shown());
+    }
+    println!("\n── hardware ──");
+    for f in hw::collect(&fs) {
+        println!("{:<10} {:<18} {}", f.section, f.key, f.value.unwrap_or_else(|| format!("— ({:?})", f.state)));
+    }
+}
+
 fn main() {
     let shared: data::SharedRef = Arc::new(Mutex::new(data::Shared::default()));
     data::spawn(shared.clone(), None);
@@ -33,4 +60,6 @@ fn main() {
     println!("startup items: {}", sl.startup.len());
     println!("crashes found: {}", sl.crashes.len());
     println!("hardware: {:?}", sl.hardware);
+    drop(g);
+    metrics();
 }

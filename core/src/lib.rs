@@ -3,6 +3,7 @@
 //! Nothing in here may depend on a UI crate: `cargo tree -p nemo-monitor-core` shows no egui, and a test checks it.
 
 pub mod cleanup;
+pub mod collect;
 pub mod crashes;
 pub mod data;
 pub mod diagnostics;
@@ -10,6 +11,7 @@ pub mod history;
 pub mod icon;
 pub mod knowledge;
 pub mod level;
+pub mod metric;
 pub mod linux;
 pub mod nemo;
 pub mod report;
