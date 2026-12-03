@@ -31,6 +31,8 @@ impl PrefsState {
 
     fn save(&mut self) {
         self.record_flag.store(self.prefs.record, Ordering::Relaxed);
+        // the level is kept by the app, not by this page: never overwrite it with the copy read at start
+        self.prefs.level = prefs::load().level;
         if let Err(e) = prefs::save(&self.prefs) {
             self.msg = Some(format!("Could not save the settings: {e}"));
         }

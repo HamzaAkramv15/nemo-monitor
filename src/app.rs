@@ -50,6 +50,7 @@ pub struct App {
     tour_step: usize,
     cleanup_open: bool,
     inv_open: bool,
+    saved_level: u8,
     samples: Vec<Sample>,
     usage: UsageStore,
     why: Option<Why>,
@@ -111,7 +112,12 @@ impl App {
         let level = match std::env::var("NEMO_MONITOR_LEVEL").ok().as_deref() {
             Some("intermediate") | Some("technical") => Level::Intermediate,
             Some("advanced") => Level::Advanced,
-            _ => Level::Beginner,
+            // no word given: the level the person last chose (kept across restarts), else the gentlest
+            _ => match nemo_monitor_core::prefs::load().level {
+                2 => Level::Intermediate,
+                3 => Level::Advanced,
+                _ => Level::Beginner,
+            },
         };
         App {
             shared,
@@ -137,6 +143,7 @@ impl App {
             tour_step: 0,
             cleanup_open: false,
             inv_open: false,
+            saved_level: match level { Level::Beginner => 1, Level::Intermediate => 2, Level::Advanced => 3 },
             perf: Default::default(),
             start: Default::default(),
             storage: Default::default(),
@@ -601,6 +608,16 @@ impl eframe::App for App {
             });
         if std::mem::take(&mut self.hist_ui.goto_settings) {
             self.open(Tab::Settings);
+        }
+        // remember the level (only when it changes, and never for the scripted or env-forced runs)
+        let n = Level::ALL.iter().position(|l| *l == self.level).unwrap_or(0) as u8 + 1;
+        if n != self.saved_level {
+            self.saved_level = n;
+            if std::env::var("NEMO_MONITOR_LEVEL").is_err() && std::env::var("NEMO_MONITOR_SCRIPT").is_err() {
+                let mut p = nemo_monitor_core::prefs::load();
+                p.level = n;
+                let _ = nemo_monitor_core::prefs::save(&p);
+            }
         }
         self.why_window(ctx);
         self.toast_overlay(ctx);
