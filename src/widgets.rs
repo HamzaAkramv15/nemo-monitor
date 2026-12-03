@@ -313,9 +313,19 @@ pub fn gauge(ui: &mut Ui, frac: f32, color: Color32, centre: &str, sub: &str, si
     }
     let centre = crate::i18n::tr(centre);
     let sub = crate::i18n::tr(sub);
-    let fit = (6.0 / centre.chars().count().max(1) as f32).min(1.0).max(0.45);
-    ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(size * 0.22 * fit), c_text());
-    ui.painter().text(c + vec2(0.0, size * 0.15), Align2::CENTER_CENTER, sub, FontId::proportional(size * 0.105), c_dim());
+    // the word must sit inside the ring: shrink it until its measured width fits the inner circle
+    let room = (r_in - 3.0) * 2.0 * 0.92;
+    let mut fs = size * 0.22;
+    let width = |fs: f32| ui.painter().layout_no_wrap(centre.to_string(), FontId::proportional(fs), c_text()).size().x;
+    while fs > 9.0 && width(fs) > room {
+        fs -= 0.5;
+    }
+    ui.painter().text(c - vec2(0.0, size * 0.04), Align2::CENTER_CENTER, centre, FontId::proportional(fs), c_text());
+    let mut sf = size * 0.105;
+    while sf > 8.0 && ui.painter().layout_no_wrap(sub.to_string(), FontId::proportional(sf), c_dim()).size().x > room * 0.9 {
+        sf -= 0.5;
+    }
+    ui.painter().text(c + vec2(0.0, size * 0.15), Align2::CENTER_CENTER, sub, FontId::proportional(sf), c_dim());
 }
 
 pub fn sparkline(ui: &mut Ui, data: &VecDeque<f32>, color: Color32, max: f32, height: f32) {
