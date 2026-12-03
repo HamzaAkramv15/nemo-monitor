@@ -22,7 +22,7 @@ impl Safety {
             Safety::Never => "Do not quit",
             Safety::Restarts => "Restarts itself",
             Safety::Yes => "Safe to quit",
-            Safety::Unknown => "Unknown",
+            Safety::Unknown => "Safety unknown",
         }
     }
 }

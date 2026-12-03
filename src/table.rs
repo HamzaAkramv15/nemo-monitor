@@ -75,7 +75,7 @@ pub fn table(
     let avail = ui.available_width();
     let needed = fixed + 130.0 + 16.0;
     // a little too wide: the fixed columns give up to a quarter of their width before the table resorts to scrolling sideways
-    let scale = ((avail - 16.0 - 130.0) / fixed.max(1.0)).clamp(0.75, 1.0);
+    let scale = ((avail - 16.0 - 130.0) / fixed.max(1.0)).clamp(0.85, 1.0);
     if needed > avail && scale < 1.0 && fixed * scale + 130.0 + 16.0 <= avail + 0.5 {
         return table_body(ui, cols, rows, selected, sort, height, avail, scale);
     }
@@ -117,7 +117,7 @@ fn table_body(
         let arrow = if sort.0 == i { if sort.1 { " ▼" } else { " ▲" } } else { "" };
         let color = if sort.0 == i { c_accent() } else { c_dim() };
         let (pos, al) = if c.right { (pos2(cell.right() - 10.0, cell.center().y), Align2::RIGHT_CENTER) } else { (pos2(cell.left(), cell.center().y), Align2::LEFT_CENTER) };
-        ui.painter().text(pos, al, format!("{}{}", c.title, arrow), FontId::proportional(12.5), color);
+        ui.painter().text(pos, al, format!("{}{}", crate::i18n::tr(c.title), arrow), FontId::proportional(12.5), color);
         let spoken = format!("{} {}", crate::i18n::tr("Sort by"), crate::i18n::tr(c.title));
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, spoken.clone()));
         crate::widgets::focus_ring(ui, &resp, cell);
@@ -220,7 +220,8 @@ fn table_body(
                         }
                     }
                     Cell::Bar(f, c, t) => {
-                        let bw = (crect.width() * 0.34).min(60.0);
+                        // the bar gives way to the number when the column is narrow
+                        let bw = (crect.width() * 0.26).min(48.0);
                         let br = Rect::from_min_size(pos2(crect.left(), crect.center().y - 4.0), vec2(bw, 8.0));
                         p.rect_filled(br, CornerRadius::same(99), c_card2());
                         let fr = Rect::from_min_size(br.min, vec2((bw * f.clamp(0.0, 1.0)).max(3.0), 8.0));

@@ -641,6 +641,8 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
             SortKey::User => x.user.cmp(&y.user),
             SortKey::Cpu => x.cpu.total_cmp(&y.cpu),
         };
+        // equal rows keep a fixed order (by number), so the table does not shuffle from one second to the next
+        let o = o.then(x.pid.cmp(&y.pid));
         if desc { o.reverse() } else { o }
     });
     // the columns the person chose, in the table's own order (or the level's default set)
@@ -694,14 +696,14 @@ struct ColSpec {
 
 const ALL_COLS: &[ColSpec] = &[
     ColSpec { id: "name", title: "Name", width: 0.0, right: false, help: "The program's name.", key: Some(SortKey::Name) },
-    ColSpec { id: "kind", title: "Kind", width: 92.0, right: false, help: "App, System, Service, Helper, Command or Unknown. A ? marks a class that is inferred, not confirmed.", key: Some(SortKey::Kind) },
+    ColSpec { id: "kind", title: "Kind", width: 100.0, right: false, help: "App, System, Service, Helper, Command or Unknown. A ? marks a class that is inferred, not confirmed.", key: Some(SortKey::Kind) },
     ColSpec { id: "app", title: "Application", width: 150.0, right: false, help: "The application it belongs to, as its launcher names it.", key: Some(SortKey::App) },
-    ColSpec { id: "pid", title: "PID", width: 62.0, right: true, help: "Process ID.", key: Some(SortKey::Pid) },
+    ColSpec { id: "pid", title: "PID", width: 84.0, right: true, help: "Process ID.", key: Some(SortKey::Pid) },
     ColSpec { id: "ppid", title: "PPID", width: 62.0, right: true, help: "Parent process ID: who started it.", key: Some(SortKey::Ppid) },
-    ColSpec { id: "user", title: "User", width: 84.0, right: false, help: "Owner account; 'root' means the system.", key: Some(SortKey::User) },
-    ColSpec { id: "cpu", title: "CPU %", width: 118.0, right: false, help: "Processor use. 100% = one full core.", key: Some(SortKey::Cpu) },
-    ColSpec { id: "mem", title: "Memory", width: 122.0, right: false, help: "Resident memory: what it holds in RAM now.", key: Some(SortKey::Mem) },
-    ColSpec { id: "disk", title: "Disk R / W", width: 128.0, right: true, help: "Reading from / writing to the drive, per second.", key: Some(SortKey::Disk) },
+    ColSpec { id: "user", title: "User", width: 76.0, right: false, help: "Owner account; 'root' means the system.", key: Some(SortKey::User) },
+    ColSpec { id: "cpu", title: "CPU %", width: 104.0, right: false, help: "Processor use. 100% = one full core.", key: Some(SortKey::Cpu) },
+    ColSpec { id: "mem", title: "Memory", width: 112.0, right: false, help: "Resident memory: what it holds in RAM now.", key: Some(SortKey::Mem) },
+    ColSpec { id: "disk", title: "Disk R / W", width: 118.0, right: true, help: "Reading from / writing to the drive, per second.", key: Some(SortKey::Disk) },
     ColSpec { id: "threads", title: "Threads", width: 62.0, right: true, help: "How many threads it runs.", key: Some(SortKey::Threads) },
     ColSpec { id: "nice", title: "Nice", width: 48.0, right: true, help: "Scheduling niceness (-20 high priority .. 19 low).", key: Some(SortKey::Nice) },
     ColSpec { id: "state", title: "State", width: 70.0, right: false, help: "Running, sleeping, stopped or zombie.", key: Some(SortKey::State) },
