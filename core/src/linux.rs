@@ -363,6 +363,14 @@ pub fn run_with_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     Some(s)
 }
 
+/// a fixed list for tests of the screen (`NEMO_MONITOR_FAKE_FAILED=1`): never used otherwise
+pub fn fake_failed() -> Vec<FailedUnit> {
+    vec![
+        FailedUnit { unit: "app-demo\\x2dsync@autostart.service".into(), title: "Demo Sync".into(), description: "Demo Sync".into(), user: true, result: "exit-code".into(), exit_status: Some(1), since: "Tue 2026-12-01 09:02:22".into() },
+        FailedUnit { unit: "demo-printer.service".into(), title: "Demo printer helper".into(), description: "Demo printer helper".into(), user: false, result: "timeout".into(), exit_status: None, since: "Tue 2026-12-01 08:58:10".into() },
+    ]
+}
+
 /// every failed service of the user's manager and of the system's
 pub fn failed_units() -> Vec<FailedUnit> {
     let mut out = vec![];
@@ -640,6 +648,17 @@ mod tests {
         assert!(explain_failure(&FailedUnit { result: "timeout".into(), ..Default::default() }).contains("in time"));
         assert!(explain_failure(&FailedUnit::default()).contains("no reason"), "an unknown reason is said, not invented");
         assert!(unit_journal("x; reboot.service", true).is_none(), "a unit name is checked before it is passed on");
+    }
+
+    /// reads this machine's real failed services (run by hand: `cargo test -p nemo-monitor-core real_failed -- --ignored --nocapture`)
+    #[test]
+    #[ignore]
+    fn real_failed_units_on_this_machine() {
+        let v = failed_units();
+        for u in &v {
+            println!("{} | {} | user={} | {} {:?} | {}", u.unit, u.title, u.user, u.result, u.exit_status, u.since);
+        }
+        println!("{} failed", v.len());
     }
 
     #[test]

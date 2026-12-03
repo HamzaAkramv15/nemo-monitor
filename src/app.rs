@@ -565,7 +565,7 @@ impl eframe::App for App {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
                     Tab::Startup => ui::startup::show(ui, &c, &mut self.start),
                     other => {
-                        egui::ScrollArea::both().id_salt(other.name()).auto_shrink([false, false]).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt(other.name()).auto_shrink([false, false]).show(ui, |ui| {
                             ui.set_width(ui.available_width() - 6.0);
                             match other {
                                 Tab::Overview => ui::overview::show(ui, &c, &mut goto),

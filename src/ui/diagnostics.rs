@@ -268,7 +268,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     let count = |s: Sev| c.findings.iter().filter(|x| x.sev == s).count();
 
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             stat(ui, "Health score", &format!("{} / 100", sc), sev_color(crate::diagnostics::verdict(c.findings).sev));
             ui.add_space(S5);
             for (s, n) in [(Sev::Bad, count(Sev::Bad)), (Sev::Warn, count(Sev::Warn)), (Sev::Note, count(Sev::Note)), (Sev::Good, count(Sev::Good))] {
@@ -281,15 +281,10 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                 });
                 ui.add_space(S3);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        actions(ui, c, st);
-                    });
-                    toast(ui, st);
-                });
-            });
         });
+        ui.add_space(S1);
+        ui.horizontal_wrapped(|ui| actions(ui, c, st));
+        toast(ui, st);
         ui.add_space(S1);
         ui.horizontal(|ui| {
             dim(ui, "Show:");
@@ -457,7 +452,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
     let sc = crate::diagnostics::verdict(c.findings).score;
     let count = |s: Sev| c.findings.iter().filter(|x| x.sev == s).count();
     card(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             stat(ui, "Score", &format!("{}", sc), sev_color(crate::diagnostics::verdict(c.findings).sev));
             ui.add_space(S4);
             stat(ui, "Checks", &c.findings.len().to_string(), c_text());
@@ -469,13 +464,10 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
             stat(ui, "Notes", &count(Sev::Note).to_string(), c_info());
             ui.add_space(S4);
             stat(ui, "Sample", &format!("{} s history", c.hist.cpu.len()), c_text());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| actions(ui, c, st));
-                    toast(ui, st);
-                });
-            });
         });
+        ui.add_space(S1);
+        ui.horizontal_wrapped(|ui| actions(ui, c, st));
+        toast(ui, st);
     });
     ui.add_space(S3);
     if st.sel.is_none() {
