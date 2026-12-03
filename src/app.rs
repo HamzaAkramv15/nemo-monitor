@@ -51,6 +51,9 @@ pub struct App {
     cleanup_open: bool,
     inv_open: bool,
     saved_level: u8,
+    changes: ui::ChangesView,
+    snapshots: Vec<nemo_monitor_core::changes::Snapshot>,
+    changes_stamp: u64,
     samples: Vec<Sample>,
     usage: UsageStore,
     why: Option<Why>,
@@ -143,6 +146,9 @@ impl App {
             tour_step: 0,
             cleanup_open: false,
             inv_open: false,
+            changes: Default::default(),
+            snapshots: nemo_monitor_core::changes::load(),
+            changes_stamp: 0,
             saved_level: match level { Level::Beginner => 1, Level::Intermediate => 2, Level::Advanced => 3 },
             perf: Default::default(),
             start: Default::default(),
@@ -161,6 +167,36 @@ impl App {
         }
     }
 
+    /// compare the lists now with the note from about a day ago (and add today's note while the history switch is on)
+    fn update_changes(&mut self) {
+        use nemo_monitor_core::changes as ch;
+        if !self.slow.ready {
+            return;
+        }
+        let now = history::epoch_now();
+        let mut startup: Vec<String> = self.slow.startup.iter().filter(|i| i.user_added && !i.disabled).map(|i| i.label.clone()).collect();
+        startup.sort();
+        let mut failed: Vec<String> = self.slow.failed.iter().map(|u| u.title.clone()).collect();
+        failed.sort();
+        let mine = ch::Snapshot { at: now, startup, failed };
+        let noting = self.prefs.prefs.record;
+        if noting {
+            if let Some(list) = ch::with_new(self.snapshots.clone(), mine.clone()) {
+                let _ = ch::save(&list);
+                self.snapshots = list;
+            }
+        }
+        let mut items = vec![];
+        let base = ch::baseline(&self.snapshots, now).cloned();
+        if let Some(b) = &base {
+            items.extend(ch::compare(b, &mine));
+        }
+        if let Some(m) = ch::memory_change(&self.samples, now).filter(ch::memory_matters) {
+            items.push(m);
+        }
+        self.changes = ui::ChangesView { items, compared: base.is_some(), noting };
+    }
+
     fn pull(&mut self) {
         let (snap, slow) = {
             let g = self.shared.lock().unwrap();
@@ -171,6 +207,7 @@ impl App {
         if let Some((sl, sq)) = slow {
             self.slow = sl;
             self.seen_slow = sq;
+            self.update_changes();
         }
         if let Some((mut s, sq)) = snap {
             for p in s.procs.iter_mut() {
@@ -567,7 +604,7 @@ impl eframe::App for App {
                 if let Ok(h) = self.hub.lock() {
                     self.env = ui::Env::of(&h);
                 }
-                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref(), env: &self.env };
+                let c = Ctx { snap, slow: &self.slow, hist: &self.hist, level: self.level, findings: &self.findings, seq: self.seen_seq, samples: &self.samples, usage: &self.usage , health: health_now.as_ref(), env: &self.env, changes: &self.changes };
                 match self.tab {
                     Tab::Processes => ui::processes::show(ui, &c, &mut self.procs),
                     Tab::Startup => ui::startup::show(ui, &c, &mut self.start),

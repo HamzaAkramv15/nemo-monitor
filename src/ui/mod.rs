@@ -35,6 +35,18 @@ pub struct Ctx<'a> {
     pub health: Option<&'a crate::nemo::Fetched>,
     /// the hub's readings (temperatures, power, pressure) and the history store
     pub env: &'a Env,
+    /// what changed since about a day ago
+    pub changes: &'a ChangesView,
+}
+
+/// the answer to "what changed since yesterday?", worked out once when the lists change
+#[derive(Clone, Default)]
+pub struct ChangesView {
+    pub items: Vec<nemo_monitor_core::changes::Change>,
+    /// something from about a day ago was there to compare with
+    pub compared: bool,
+    /// the note about start-up entries and failed services is being kept (the history switch is on)
+    pub noting: bool,
 }
 
 /// What the new pages read of the hub, copied once per frame (a few dozen readings): the window never holds the hub's lock while it draws.

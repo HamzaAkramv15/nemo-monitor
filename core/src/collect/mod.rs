@@ -5,6 +5,7 @@
 pub mod cpu;
 pub mod disk;
 pub mod gpu;
+pub mod gpufd;
 pub mod hw;
 pub mod memory;
 pub mod net;

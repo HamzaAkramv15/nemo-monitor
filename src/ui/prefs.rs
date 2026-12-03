@@ -121,6 +121,7 @@ pub fn show(ui: &mut Ui, env: &Env, s: &mut PrefsState, level: crate::level::Lev
                         dim(ui, "This cannot be undone. The settings stay.");
                         ui.horizontal(|ui| {
                             if danger(ui, "Erase").clicked() {
+                                nemo_monitor_core::changes::forget();
                                 s.msg = Some(match st.lock().map(|mut g| g.forget()) {
                                     Ok(Ok(())) => "The history is empty.".into(),
                                     _ => "Could not erase the history.".into(),

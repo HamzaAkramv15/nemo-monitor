@@ -3,6 +3,7 @@
 //! Nothing in here may depend on a UI crate: `cargo tree -p nemo-monitor-core` shows no egui, and a test checks it.
 
 pub mod anomaly;
+pub mod changes;
 pub mod classify;
 pub mod cleanup;
 pub mod collect;

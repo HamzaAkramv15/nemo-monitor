@@ -97,6 +97,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         Level::Intermediate => technical(ui, c, st, goto),
         Level::Advanced => advanced(ui, c, st, goto),
     }
+    ui.add_space(S3);
+    changes_card(ui, c, goto);
     // the Nemo desktop's own findings: after the computer's, as a separate card, only on a Nemo desktop
     ui.add_space(S3);
     super::overview::desktop_card(ui, c, goto);
@@ -258,6 +260,54 @@ fn tile(ui: &mut Ui, c: &Ctx, st: &mut DiagState, cat: Cat) {
 }
 
 // =============================================================== TECHNICAL
+
+/// "What changed since yesterday?": apps and services that start with the computer, services that failed or recovered, and how memory behaved
+fn changes_card(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
+    use nemo_monitor_core::changes::Change;
+    let v = c.changes;
+    card(ui, |ui| {
+        section(ui, crate::icons::Icon::History, &crate::i18n::tr("What changed since yesterday?"));
+        let mut startup_side = false;
+        for ch in &v.items {
+            let (sev, text) = match ch {
+                Change::StartupAdded(s) => { startup_side = true; (Sev::Note, crate::i18n::trf("Now starts with your computer: {}", &[s])) }
+                Change::StartupRemoved(s) => { startup_side = true; (Sev::Good, crate::i18n::trf("No longer starts with your computer: {}", &[s])) }
+                Change::ServiceFailed(s) => { startup_side = true; (Sev::Warn, crate::i18n::trf("Stopped working since yesterday: {}", &[s])) }
+                Change::ServiceRecovered(s) => { startup_side = true; (Sev::Good, crate::i18n::trf("Working again: {}", &[s])) }
+                Change::Memory { used_now, used_before, waiting_now, waiting_before } => {
+                    let waits = match (waiting_now, waiting_before) {
+                        (Some(n), Some(b)) if *n >= 5.0 && *b < 2.0 => Some(Sev::Warn),
+                        (Some(n), Some(b)) if *b >= 5.0 && *n < 2.0 => Some(Sev::Good),
+                        _ => None,
+                    };
+                    let t = crate::i18n::trf("Memory was {}% full on average over the last day, against {}% the day before.", &[&format!("{used_now:.0}"), &format!("{used_before:.0}")]);
+                    let t = match waits { Some(Sev::Warn) => format!("{t} {}", crate::i18n::tr("Programs also waited for memory much more often.")), Some(_) => format!("{t} {}", crate::i18n::tr("Programs waited for memory much less often.")), None => t };
+                    (waits.unwrap_or(if used_now > used_before { Sev::Note } else { Sev::Good }), t)
+                }
+            };
+            ui.horizontal_wrapped(|ui| {
+                status_icon(ui, sev, 16.0);
+                ui.add(egui::Label::new(text).wrap());
+            });
+        }
+        if v.items.is_empty() {
+            if v.compared {
+                dim(ui, tr_("Nothing changed: the same apps and services start with your computer, none has newly failed, and memory behaved the same."));
+            } else if v.noting {
+                dim(ui, tr_("The first comparison comes tomorrow: once a day the monitor keeps a note of the names of what starts with your computer and of failed services (nothing else)."));
+            } else {
+                dim(ui, tr_("To compare with yesterday, start recording in History: it keeps a daily note of the names of what starts with your computer and of failed services. Memory is compared as soon as there are two days of readings."));
+            }
+        }
+        if startup_side && small_btn(ui, "Open Startup & Services").clicked() {
+            *goto = Some(crate::state::Tab::Startup);
+        }
+    });
+}
+
+fn tr_(s: &str) -> String {
+    crate::i18n::tr(s).to_string()
+}
 
 fn sev_rank(s: Sev) -> u8 {
     s as u8

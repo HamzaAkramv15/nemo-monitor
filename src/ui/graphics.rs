@@ -148,6 +148,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
         ui.add_space(S3);
     }
+    programs_card(ui, c, &devs);
+    ui.add_space(S3);
     card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Heat, battery and what keeps the processor busy:"));
@@ -158,6 +160,87 @@ pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
                 crate::ui::request(ui.ctx(), crate::ui::Req::Investigate("hot"));
             }
         });
+    });
+}
+
+/// the programs' graphics use, sampled in a thread while this page is open (the files are read only then, and never when every graphics device is asleep)
+#[derive(Default)]
+struct FdState {
+    prev: Option<(std::time::Instant, Vec<nemo_monitor_core::collect::gpufd::Client>)>,
+    rows: Vec<nemo_monitor_core::collect::gpufd::Use>,
+    asked: Option<std::time::Instant>,
+    pending: bool,
+    /// a sample has completed at least once
+    done: bool,
+}
+
+static FD: std::sync::Mutex<Option<std::sync::Arc<std::sync::Mutex<FdState>>>> = std::sync::Mutex::new(None);
+
+fn fd_state() -> std::sync::Arc<std::sync::Mutex<FdState>> {
+    let mut g = FD.lock().unwrap();
+    g.get_or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(FdState::default()))).clone()
+}
+
+fn programs_card(ui: &mut Ui, c: &Ctx, devs: &[Info]) {
+    use nemo_monitor_core::collect::gpufd;
+    // reading is only worthwhile (and only safe for the battery) when something that could be using a graphics chip is awake
+    if devs.iter().all(|d| d.awake == Some(false)) {
+        return;
+    }
+    let st = fd_state();
+    let due = {
+        let g = st.lock().unwrap();
+        !g.pending && g.asked.map(|t| t.elapsed().as_secs_f32() >= 2.0).unwrap_or(true)
+    };
+    if due {
+        {
+            let mut g = st.lock().unwrap();
+            g.pending = true;
+            g.asked = Some(std::time::Instant::now());
+        }
+        let (st2, ctx) = (st.clone(), ui.ctx().clone());
+        std::thread::spawn(move || {
+            let now = std::time::Instant::now();
+            let cur = gpufd::sample(&nemo_monitor_core::metric::Fs::real());
+            let mut g = st2.lock().unwrap();
+            if let Some((t0, prev)) = &g.prev {
+                let dt = now.duration_since(*t0).as_nanos() as u64;
+                g.rows = gpufd::usage(prev, &cur, dt);
+            } else {
+                g.rows = gpufd::usage(&[], &cur, 1);
+            }
+            g.prev = Some((now, cur));
+            g.pending = false;
+            g.done = true;
+            ctx.request_repaint();
+        });
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+    let g = st.lock().unwrap();
+    card(ui, |ui| {
+        section(ui, Icon::Processes, &tr("Programs using the graphics chip"));
+        if !g.done {
+            dim(ui, tr("Reading…"));
+            return;
+        }
+        if g.rows.is_empty() {
+            dim(ui, tr("No program reports its graphics use. Intel, AMD and a few other drivers do; the NVIDIA driver does not, so on a machine that uses only that there is nothing to list."));
+            return;
+        }
+        for u in g.rows.iter().take(if c.level == Level::Beginner { 4 } else { 10 }) {
+            let name = c.snap.procs.iter().find(|p| p.pid == u.pid).map(|p| p.app.clone()).unwrap_or_else(|| format!("pid {}", u.pid));
+            ui.horizontal(|ui| {
+                ui.add_sized([180.0, 18.0], eframe::egui::Label::new(RichText::new(&name)).truncate());
+                let (w, col) = super::load_word(u.busy_pct);
+                ui.label(RichText::new(tr(w)).color(col));
+                if c.level != Level::Beginner {
+                    dim(ui, format!("{:.0} % ({}) · {}", u.busy_pct, u.engine, metric::bytes(u.memory as f64)));
+                }
+            });
+        }
+        if c.level != Level::Beginner {
+            dim(ui, tr("The busiest engine of each program, over the last two seconds, and the graphics memory it holds."));
+        }
     });
 }
 
