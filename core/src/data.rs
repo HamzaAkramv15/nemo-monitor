@@ -29,7 +29,11 @@ pub struct ProcInfo {
     pub start_time: u64,
     pub read_bps: u64,
     pub write_bps: u64,
+    /// what the application is called (from its launcher entry when it has one) and its stable key: the same on every page
     pub app: String,
+    pub app_id: String,
+    /// its parent belongs to the same launcher-backed application: it is that application's helper, not the application
+    pub app_child: bool,
     pub cpu_time_s: u64,
     pub total_read: u64,
     pub total_written: u64,
@@ -415,6 +419,8 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
                 read_bps: (rb as f64 / dt) as u64,
                 write_bps: (wb as f64 / dt) as u64,
                 app,
+                app_id: String::new(),
+                app_child: false,
                 cpu_time_s: 0,
                 total_read: du.total_read_bytes,
                 total_written: du.total_written_bytes,
@@ -422,6 +428,19 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
                 nice: 0,
                 pri: 0,
             });
+        }
+        // one identity for every process, resolved with its parent's, so an application and its helpers carry the same name everywhere
+        {
+            let ix = crate::identity::shared_index();
+            let ids = crate::identity::resolve_all(&procs, &|p| crate::identity::cgroup_app_id(&crate::classify::cgroup_cached(p)), &ix);
+            for (p, id) in procs.iter_mut().zip(ids) {
+                p.app = id.name;
+                p.app_id = id.id;
+            }
+            let ids_by_pid: HashMap<u32, String> = procs.iter().map(|p| (p.pid, p.app_id.clone())).collect();
+            for p in procs.iter_mut() {
+                p.app_child = !p.app_id.starts_with("program:") && p.ppid.and_then(|pp| ids_by_pid.get(&pp)).is_some_and(|pid| *pid == p.app_id);
+            }
         }
         read_total += dr;
         write_total += dw;

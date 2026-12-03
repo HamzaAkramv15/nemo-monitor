@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod events;
 pub mod history;
 pub mod hub;
+pub mod identity;
 pub mod icon;
 pub mod investigate;
 pub mod knowledge;

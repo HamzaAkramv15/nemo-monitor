@@ -44,6 +44,8 @@ pub enum Origin {
     Flatpak,
     Snap,
     AppImage,
+    /// a Windows program running through Wine or Proton
+    Wine,
     /// installed by hand or by a developer tool: /opt, /usr/local, the home folder
     Manual,
     Unknown,
@@ -57,6 +59,7 @@ impl Origin {
             Origin::Flatpak => "a Flatpak",
             Origin::Snap => "a Snap",
             Origin::AppImage => "an AppImage",
+            Origin::Wine => "a Windows program (Wine)",
             Origin::Manual => "installed by hand",
             Origin::Unknown => "unknown origin",
         }
@@ -119,10 +122,15 @@ pub fn parse_cgroup(text: &str) -> Cg {
         }
         // drop the instance counter and `@autostart`
         let id = id.split('@').next().unwrap_or(&id).to_string();
-        let id = match id.rsplit_once('-') {
-            Some((a, n)) if n.chars().all(|c| c.is_ascii_digit()) && !a.is_empty() => a.to_string(),
-            _ => id,
-        };
+        let mut id = crate::identity::unescape_unit(&id);
+        // `kitty-1541710-0` → `kitty`: drop trailing counters
+        while let Some((a, n)) = id.rsplit_once('-') {
+            if !a.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) {
+                id = a.to_string();
+            } else {
+                break;
+            }
+        }
         return Cg::App { id, flatpak, snap };
     }
     if path.contains("/session.slice/") {
@@ -141,6 +149,20 @@ pub fn parse_cgroup(text: &str) -> Cg {
 }
 
 // ------------------------------------------------------------------ origin
+
+/// a program running through Wine or Proton: its program file is Wine's loader, or its command line starts with a Windows path (`C:\\…`, `Z:\\…`)
+pub fn is_wine(p: &ProcInfo) -> bool {
+    let b = p.exe.rsplit('/').next().unwrap_or("");
+    let loader = b.starts_with("wine") && (b.ends_with("preloader") || b == "wine" || b == "wine64" || b == "wineserver");
+    let first = p.cmd.split_whitespace().next().unwrap_or("");
+    let windows_path = first.len() > 2 && first.as_bytes()[1] == b':' && first.as_bytes()[0].is_ascii_alphabetic() && first.contains('\\');
+    loader || windows_path
+}
+
+/// a Windows system component running inside Wine (`C:\windows\system32\svchost.exe`): part of Wine, not a program the person started
+pub fn is_wine_component(p: &ProcInfo) -> bool {
+    p.cmd.to_lowercase().contains("\\windows\\") || p.exe.ends_with("wineserver")
+}
 
 pub fn origin_of(exe: &str, cg: &Cg) -> Origin {
     if exe.is_empty() {
@@ -178,7 +200,7 @@ fn kernel_thread(p: &ProcInfo) -> bool {
 
 pub fn classify(p: &ProcInfo, cg: &Cg) -> Class {
     let known = knowledge::describe(p);
-    let origin = origin_of(&p.exe, cg);
+    let origin = if is_wine(p) { Origin::Wine } else { origin_of(&p.exe, cg) };
     let mut ev: Vec<String> = vec![];
     let unit = match cg {
         Cg::SystemService(u) | Cg::UserService(u) | Cg::Session(u) => Some(u.clone()),
@@ -188,8 +210,34 @@ pub fn classify(p: &ProcInfo, cg: &Cg) -> Class {
         ev.push("It is a kernel thread: it has no program file and runs inside the kernel.".into());
         return Class { kind: Kind::System, confidence: Confidence::Confirmed, origin: Origin::Kernel, unit: None, evidence: ev };
     }
+    // a Windows program running through Wine, or a component of Wine itself
+    if is_wine(p) {
+        return if is_wine_component(p) {
+            ev.push("It is a part of Wine, which runs Windows programs: it was not started by you directly.".into());
+            Class { kind: Kind::Helper, confidence: Confidence::Confirmed, origin: Origin::Wine, unit, evidence: ev }
+        } else {
+            ev.push("Its command line is a Windows path: it is a Windows program running through Wine.".into());
+            Class { kind: Kind::App, confidence: Confidence::Confirmed, origin: Origin::Wine, unit, evidence: ev }
+        };
+    }
+    // a launcher entry (a .desktop file) names this program: it is an application, or a helper of one when its parent is part of the same application
+    let ix = crate::identity::shared_index();
+    let entry = ix.by_program(&p.exe).or_else(|| crate::identity::cgroup_app_id(cg).and_then(|(id, ..)| ix.by_id(&id).filter(|e| crate::identity::exec_program(&e.exec).is_some_and(|x| x.rsplit('/').next() == p.exe.rsplit('/').next()))));
+    if let Some(e) = entry.filter(|e| e.visible) {
+        if p.app_child {
+            ev.push(format!("It is a part of {}: its parent belongs to the same application.", e.name));
+            return Class { kind: Kind::Helper, confidence: Confidence::Confirmed, origin, unit, evidence: ev };
+        }
+        ev.push(format!("It has a launcher entry: {}.", e.name));
+        return Class { kind: Kind::App, confidence: Confidence::Confirmed, origin, unit, evidence: ev };
+    }
     // the knowledge base knows this program by name
     let by_name = known.kind != Kind::Unknown && known.safety != knowledge::Safety::Unknown && !known.title.is_empty() && is_named_entry(&p.name);
+    // a program the monitor knows by name keeps its class wherever it runs: the same program is not an application in one place and a system part in another
+    if by_name && matches!(cg, Cg::App { .. } | Cg::Login | Cg::Other) {
+        ev.push("It is a program the monitor knows by name.".into());
+        return Class { kind: known.kind, confidence: Confidence::Confirmed, origin, unit, evidence: ev };
+    }
     // 1. the control group
     match cg {
         // a command run in a terminal lives in the terminal's own application group, so the group alone would call it an application
@@ -242,7 +290,10 @@ pub fn classify(p: &ProcInfo, cg: &Cg) -> Class {
             Class { kind: Kind::Helper, confidence: Confidence::Inferred, origin, unit: None, evidence: ev }
         }
         _ => {
-            ev.push(format!("Nothing says what it is for; its file is {}.", if p.exe.is_empty() { "not readable".to_string() } else { p.exe.clone() }));
+            // say which evidence is missing, so a person knows what would settle it
+            ev.push("No launcher entry names it.".into());
+            ev.push("It is not part of a system service, the login session or an application group.".into());
+            ev.push(if p.exe.is_empty() { "Its program file cannot be read (it may belong to another user or have already ended).".to_string() } else { format!("Its program file is {}, and the monitor has no description for it.", p.exe) });
             Class { kind: Kind::Unknown, confidence: Confidence::Unknown, origin, unit: None, evidence: ev }
         }
     }
@@ -293,6 +344,27 @@ pub fn group_class(members: &[(&ProcInfo, Class)]) -> Option<Class> {
 
 static CACHE: Mutex<Option<HashMap<(u32, u64), Class>>> = Mutex::new(None);
 
+/// the process's control group, read once per process
+pub fn cgroup_cached(p: &ProcInfo) -> Cg {
+    let key = (p.pid, p.start_time);
+    if let Ok(g) = CG_CACHE.lock() {
+        if let Some(c) = g.as_ref().and_then(|m| m.get(&key)) {
+            return c.clone();
+        }
+    }
+    let cg = std::fs::read_to_string(format!("/proc/{}/cgroup", p.pid)).map(|t| parse_cgroup(&t)).unwrap_or(Cg::Other);
+    if let Ok(mut g) = CG_CACHE.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.len() > 20_000 {
+            m.clear();
+        }
+        m.insert(key, cg.clone());
+    }
+    cg
+}
+
+static CG_CACHE: Mutex<Option<HashMap<(u32, u64), Cg>>> = Mutex::new(None);
+
 /// classify with the process's real control group, remembered for as long as the process lives (a process never changes group in a way that matters here)
 pub fn classify_cached(p: &ProcInfo) -> Class {
     let key = (p.pid, p.start_time);
@@ -301,7 +373,7 @@ pub fn classify_cached(p: &ProcInfo) -> Class {
             return c.clone();
         }
     }
-    let cg = std::fs::read_to_string(format!("/proc/{}/cgroup", p.pid)).map(|t| parse_cgroup(&t)).unwrap_or(Cg::Other);
+    let cg = cgroup_cached(p);
     let c = classify(p, &cg);
     if let Ok(mut g) = CACHE.lock() {
         let m = g.get_or_insert_with(HashMap::new);
@@ -413,6 +485,7 @@ mod tests {
         let main = p(100, 1, "firefox", "/usr/lib64/firefox/firefox");
         let mut helper = p(101, 100, "Isolated Web Co", "/usr/lib64/firefox/firefox");
         helper.mem = 900 << 20;
+        helper.app_child = true;
         let cg = Cg::App { id: "firefox".into(), flatpak: false, snap: false };
         let members = vec![(&main, classify(&main, &cg)), (&helper, classify(&helper, &Cg::App { id: "firefox".into(), flatpak: false, snap: false }))];
         assert_eq!(members[1].1.kind, Kind::Helper, "the helper alone is a helper");
@@ -421,6 +494,54 @@ mod tests {
         // a group whose only root is a helper still becomes an application when a member is a confirmed one
         let orphan = vec![(&helper, members[1].1.clone()), (&main, Class { kind: Kind::App, ..members[0].1.clone() })];
         assert_eq!(group_class(&[(&helper, orphan[0].1.clone())]).unwrap().kind, Kind::Helper);
+    }
+
+    #[test]
+    fn wine_programs_are_windows_programs_and_wine_internals_are_helpers() {
+        let mut game = p(50, 1, "Setup.tmp", "/home/h/.local/share/runners/GE-Proton/files/lib/wine/i386-unix/wine-preloader");
+        game.cmd = "C:\\users\\steamuser\\AppData\\Local\\Temp\\Setup.tmp /SL5=x".into();
+        let c = classify(&game, &Cg::App { id: "nemo-files".into(), flatpak: false, snap: false });
+        assert_eq!((c.kind, c.origin, c.confidence), (Kind::App, Origin::Wine, Confidence::Confirmed));
+        let mut svc = p(51, 1, "svchost.exe", "/home/h/.local/share/runners/GE-Proton/files/lib/wine/i386-unix/wine64-preloader");
+        svc.cmd = "C:\\windows\\system32\\svchost.exe -k LocalServiceNetworkRestricted".into();
+        let c = classify(&svc, &Cg::App { id: "nemo-files".into(), flatpak: false, snap: false });
+        assert_eq!((c.kind, c.origin), (Kind::Helper, Origin::Wine), "a Windows system component inside Wine is part of Wine");
+        assert!(!is_wine(&p(52, 1, "bash", "/usr/bin/bash")));
+    }
+
+    #[test]
+    fn a_vscode_style_helper_is_a_helper_like_a_firefox_one() {
+        // both are the launcher-backed program's own child: the same rule, not a rule per program
+        let mut a = p(60, 59, "code", "/usr/share/code/code");
+        a.app_child = true;
+        let mut b = p(61, 58, "Isolated Web Co", "/usr/lib64/firefox/firefox");
+        b.app_child = true;
+        let ix = crate::identity::shared_index();
+        // only meaningful when the launchers of this machine name these programs; otherwise both fall back to the same non-entry rule
+        let (ca, cb) = (classify(&a, &Cg::Other), classify(&b, &Cg::Other));
+        if ix.by_program(&a.exe).is_some() && ix.by_program(&b.exe).is_some() {
+            assert_eq!((ca.kind, cb.kind), (Kind::Helper, Kind::Helper));
+        }
+    }
+
+    #[test]
+    fn a_known_program_keeps_its_class_wherever_it_runs() {
+        let in_terminal = classify(&p(70, 30, "fusermount3", "/usr/bin/fusermount3"), &Cg::App { id: "kitty".into(), flatpak: false, snap: false });
+        let in_session = classify(&p(71, 2, "fusermount3", "/usr/bin/fusermount3"), &Cg::Other);
+        assert_eq!(in_terminal.kind, in_session.kind, "the same executable, the same class");
+    }
+
+    #[test]
+    fn unknown_says_what_is_missing() {
+        let c = classify(&p(80, 1, "zzz-nothing", "/usr/bin/zzz-nothing"), &Cg::Other);
+        assert_eq!(c.kind, Kind::Unknown);
+        assert!(c.evidence.iter().any(|e| e.contains("launcher entry")) && c.evidence.iter().any(|e| e.contains("program file")), "{:?}", c.evidence);
+    }
+
+    #[test]
+    fn terminal_groups_with_systemd_escapes_and_counters_are_recognised() {
+        assert_eq!(parse_cgroup("0::/user.slice/user@1000.service/app.slice/kitty-1541710-0.scope\n"), Cg::App { id: "kitty".into(), flatpak: false, snap: false });
+        assert_eq!(parse_cgroup("0::/user.slice/user@1000.service/app.slice/app-niri-nemo\\x2dfiles-810679.scope\n"), Cg::App { id: "nemo-files".into(), flatpak: false, snap: false });
     }
 
     #[test]

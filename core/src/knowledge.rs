@@ -42,9 +42,23 @@ impl Kind {
         match self {
             Kind::System => "Part of the system",
             Kind::App => "App",
-            Kind::Helper => "App helper",
+            Kind::Helper => "Helper",
             Kind::Background => "Background service",
             Kind::Terminal => "Command line",
+            Kind::Unknown => "Unknown",
+        }
+    }
+}
+
+impl Kind {
+    /// a word short enough for a table column (the full label is in the filter chips and the inspector)
+    pub fn short(self) -> &'static str {
+        match self {
+            Kind::System => "System",
+            Kind::App => "App",
+            Kind::Helper => "Helper",
+            Kind::Background => "Service",
+            Kind::Terminal => "Command",
             Kind::Unknown => "Unknown",
         }
     }
@@ -74,6 +88,14 @@ const K: &[Known] = &[
         b: "The very first program the system starts. It launches and watches over almost everything else. Without it the computer cannot work. (A second copy runs for your own login, to start your apps and services.)",
         i: "PID 1 (the system manager) or the per-user manager. Starts, supervises and restarts services, sockets and timers defined as units.",
         a: "The init system. PID 1 reads /usr/lib/systemd/system and /etc/systemd/system; `systemd --user` is the per-login manager for ~/.config/systemd/user. Parent of every orphaned process (or subreaper). Inspect with `systemctl status` and `systemd-cgls`." },
+    Known { name: "(sd-pam)", title: "Login session helper", kind: Kind::System, safety: Safety::Never,
+        b: "A small helper of your login session that cleans up when you log out. It is part of the system and uses next to nothing.", i: "systemd's PAM session helper: it runs the session's close step when the last process of the session ends.", a: "(sd-pam): forked by systemd --user to keep the PAM session open and run pam_close_session at logout." },
+    Known { name: "catatonit", title: "Container init", kind: Kind::Background, safety: Safety::Unknown,
+        b: "A tiny program that keeps a container (a Podman or Toolbx environment) tidy. It exists because a container is running.", i: "catatonit: PID 1 of a container, which reaps its children and passes signals on.", a: "catatonit (a minimal init for OCI containers, used by Podman): ending it stops the container." },
+    Known { name: "fusermount3", title: "File system mount helper", kind: Kind::System, safety: Safety::Restarts,
+        b: "A helper that lets a program mount a special file system (a cloud folder, an archive) without administrator rights. It is started when needed.", i: "FUSE's mount helper: a privileged program that attaches a user-space file system.", a: "fusermount3 (setuid): mounts and unmounts FUSE file systems on behalf of an unprivileged process; started by the program that wants the mount." },
+    Known { name: "kitten", title: "kitty helper", kind: Kind::Helper, safety: Safety::Yes,
+        b: "A helper of the kitty terminal that runs some of its features. It ends with the terminal.", i: "kitty's helper tool (kitten).", a: "kitten: the helper binary kitty uses for its kittens (hints, icat, ssh integration)." },
     Known { name: "systemd-journald", title: "System log", kind: Kind::System, safety: Safety::Never,
         b: "Writes down what the system and its programs are doing, like a flight recorder for troubleshooting.",
         i: "The journal daemon: collects log messages from the kernel, services and programs into one place.", a: "journald: binary journals under /var/log/journal or /run/log/journal; read with `journalctl`." },
