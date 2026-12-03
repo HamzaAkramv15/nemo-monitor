@@ -131,8 +131,6 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
             dim(ui, "Nemo Monitor records one sample per minute while it is open (or all the time if background recording is on). Come back in a few minutes.");
         });
     } else {
-        charts(ui, c, &v, level, st.range);
-        ui.add_space(S2);
         let key = (c.samples.len(), st.range);
         if st.cache_key != key {
             st.cache_key = key;
@@ -146,106 +144,61 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut HistoryState) {
     crashes(ui, c, st);
 }
 
-/// The one place that decides whether the monitor keeps a history: one switch, and under it the option to keep recording while the window is closed.
-/// (Settings only has how long to keep it.) Everything the monitor records follows this switch.
+/// The one place that decides whether the monitor keeps a history, on one compact line: the state, what is kept, the switch, and the way to Settings (how long it is
+/// kept). Recording while the window is closed is under "More". Everything the monitor records follows this switch.
 pub fn recording_control(ui: &mut Ui, c: &Ctx, st: &mut HistoryState, prefs: &mut super::prefs::PrefsState, env: &super::Env) {
     use crate::i18n::tr;
     let installed = history::collector_installed();
     let bg = history::collector_running();
     let on = prefs.prefs.record;
     card(ui, |ui| {
-        section(ui, Icon::History, &tr("Recording"));
         ui.horizontal_wrapped(|ui| {
             let (sev, word) = if on && (bg || installed) { (crate::diagnostics::Sev::Good, "Recording, also while this window is closed") } else if on { (crate::diagnostics::Sev::Good, "Recording while this window is open") } else { (crate::diagnostics::Sev::Note, "Not recording") };
             status_chip(ui, sev, &tr(word));
             let (readings, events) = env.store.as_ref().and_then(|s| s.lock().ok().map(|g| g.count())).unwrap_or((0, 0));
-            if on && readings > 0 {
-                dim(ui, crate::i18n::trf("{} readings · {} events kept", &[&readings.to_string(), &events.to_string()]));
-            } else if !c.samples.is_empty() {
-                dim(ui, crate::i18n::trf("{} older samples are kept", &[&c.samples.len().to_string()]));
+            let mut kept = vec![];
+            if readings > 0 {
+                kept.push(crate::i18n::trf("{} readings · {} events kept", &[&readings.to_string(), &events.to_string()]));
+            }
+            if !c.samples.is_empty() {
+                kept.push(crate::i18n::trf("{} older samples are kept", &[&c.samples.len().to_string()]));
+            }
+            if !kept.is_empty() {
+                dim(ui, kept.join(" · "));
+            }
+            if btn(ui, tr(if on { "Stop recording" } else { "Start recording" })).clicked() {
+                // "not recording" means not recording: turning the switch off also stops the background program, so nothing keeps writing behind the person's back
+                if on && installed {
+                    let _ = history::uninstall_collector();
+                }
+                prefs.set_record(!on);
+            }
+            if small_btn(ui, tr("Settings")).clicked() {
+                st.goto_settings = true;
             }
         });
-        if toggle(ui, &tr("Keep a history of this computer"), on).clicked() {
-            // "not recording" means not recording: turning the switch off also stops the background program, so nothing keeps writing behind the person's back
-            if on && installed {
-                let _ = history::uninstall_collector();
-            }
-            prefs.set_record(!on);
-        }
-        ui.add(egui::Label::new(RichText::new(tr(if on { "Readings and events are written down while this window is open: load, memory, temperatures, battery, disk, the names of the busiest programs, crashes. It stays on this computer; nothing is sent anywhere." } else { "Nothing is being written down. Charts only cover the time since this window opened. Turn this on to look back at yesterday, last night or last week. It stays on this computer; nothing is sent anywhere." })).color(c_dim())).wrap());
         if on {
-            ui.add_space(S1);
-            if toggle(ui, &tr("Also record while this window is closed"), installed).clicked() {
-                st.msg = Some(if installed {
-                    match history::uninstall_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
-                } else {
-                    match history::install_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
-                });
-            }
-            ui.add(egui::Label::new(RichText::new(tr("A small background program (a systemd user service, started at login, at low priority) writes one reading a minute even when this window is closed, so nights and weekends are covered too. Turn it off here at any time.")).color(c_dim())).wrap());
+            egui::CollapsingHeader::new(RichText::new(tr("More")).color(c_dim())).id_salt("rec_more").show(ui, |ui| {
+                if toggle(ui, &tr("Also record while this window is closed"), installed).clicked() {
+                    st.msg = Some(if installed {
+                        match history::uninstall_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
+                    } else {
+                        match history::install_collector() { Ok(m) => (m, Instant::now(), true), Err(e) => (e, Instant::now(), false) }
+                    });
+                }
+                dim(ui, tr("A small background program (a systemd user service, at low priority) writes one reading a minute even when this window is closed. Turn the switch off to remove it."));
+                dim(ui, crate::i18n::trf("Kept for {} days.", &[&prefs.prefs.keep_days.to_string()]));
+            });
+        } else {
+            dim(ui, tr("Nothing is written down until you start recording. The charts below show only what this window has seen, plus any older samples."));
         }
         if let Some((m, t, ok)) = &st.msg {
             if t.elapsed().as_secs() < 10 {
                 ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
             }
         }
-        ui.horizontal_wrapped(|ui| {
-            dim(ui, crate::i18n::trf("Kept for {} days.", &[&prefs.prefs.keep_days.to_string()]));
-            if small_btn(ui, tr("Change in Settings")).clicked() {
-                st.goto_settings = true;
-            }
-        });
     });
     ui.add_space(S2);
-}
-
-
-fn charts(ui: &mut Ui, c: &Ctx, v: &[&Sample], level: Level, range: usize) {
-    let mk = |f: &dyn Fn(&Sample) -> f32| -> VecDeque<f32> { v.iter().map(|s| f(s)).collect() };
-    let cpu = mk(&|s| s.cpu);
-    let mem = mk(&|s| s.mem);
-    let dw = mk(&|s| s.disk_w);
-    let dr = mk(&|s| s.disk_r);
-    let rx = mk(&|s| s.net_rx);
-    let tx = mk(&|s| s.net_tx);
-    let n = v.len();
-    let _ = (c, range);
-    if level == Level::Beginner {
-        card(ui, |ui| {
-            section(ui, Icon::Performance, "How busy was your computer?");
-            line_chart_t(ui, &[Series { data: &cpu, color: c_accent(), name: "Processor" }, Series { data: &mem, color: c_violet(), name: "Memory" }], 100.0, 170.0, n, &|x| format!("{:.0}%", x), 60.0);
-        });
-        return;
-    }
-    columns(ui, 2, |cols| {
-        card(&mut cols[0], |ui| {
-            section(ui, Icon::Cpu, "CPU");
-            line_chart_t(ui, &[Series { data: &cpu, color: c_accent(), name: "CPU %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
-            if level == Level::Advanced {
-                stats_row(ui, &cpu, n, &|x| format!("{:.0}%", x));
-            }
-        });
-        card(&mut cols[1], |ui| {
-            section(ui, Icon::Memory, "Memory");
-            line_chart_t(ui, &[Series { data: &mem, color: c_violet(), name: "RAM %" }], 100.0, 140.0, n, &|x| format!("{:.0}%", x), 60.0);
-            if level == Level::Advanced {
-                stats_row(ui, &mem, n, &|x| format!("{:.0}%", x));
-            }
-        });
-    });
-    ui.add_space(S2);
-    columns(ui, 2, |cols| {
-        let dmax = dw.iter().chain(dr.iter()).cloned().fold(1e6, f32::max) * 1.1;
-        let nmax = rx.iter().chain(tx.iter()).cloned().fold(5e4, f32::max) * 1.1;
-        card(&mut cols[0], |ui| {
-            section(ui, Icon::Storage, "Disk");
-            line_chart_t(ui, &[Series { data: &dr, color: c_info(), name: "read" }, Series { data: &dw, color: c_good(), name: "write" }], dmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
-        });
-        card(&mut cols[1], |ui| {
-            section(ui, Icon::Network, "Network");
-            line_chart_t(ui, &[Series { data: &rx, color: c_info(), name: "down" }, Series { data: &tx, color: c_good(), name: "up" }], nmax, 140.0, n, &|x| level::rate(x as u64), 60.0);
-        });
-    });
 }
 
 fn slow_moments(ui: &mut Ui, level: Level, st: &HistoryState) {

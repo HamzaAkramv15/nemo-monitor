@@ -573,7 +573,7 @@ impl eframe::App for App {
                                 Tab::Details => ui::details::show(ui, &self.env, &mut self.details, self.level),
                                 Tab::Timeline => {
                                     ui::history::recording_control(ui, &c, &mut self.hist_ui, &mut self.prefs, &self.env);
-                                    ui::timeline::show(ui, &self.env, &mut self.timeline, self.level)
+                                    ui::timeline::show(ui, &self.env, c.samples, &mut self.timeline, self.level)
                                 }
                                 Tab::Hardware => ui::hardware::show(ui, &self.env, self.level),
                                 Tab::Settings => ui::prefs::show(ui, &self.env, &mut self.prefs, self.level),
@@ -596,7 +596,6 @@ impl eframe::App for App {
                                 }
                                 Tab::Network => ui::network::show(ui, &c, &mut self.net),
                                 Tab::History => {
-                                    ui::history::recording_control(ui, &c, &mut self.hist_ui, &mut self.prefs, &self.env);
                                     ui::history::show(ui, &c, &mut self.hist_ui)
                                 }
                                 Tab::Diagnostics => ui::diagnostics::show(ui, &c, &mut self.diag, &mut goto),

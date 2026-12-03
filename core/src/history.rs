@@ -20,6 +20,12 @@ pub fn epoch_now() -> u64 {
 }
 
 pub fn dir() -> PathBuf {
+    // a test or portable run can keep its files elsewhere
+    if let Ok(d) = std::env::var("NEMO_MONITOR_DATA") {
+        let p = PathBuf::from(d);
+        let _ = std::fs::create_dir_all(&p);
+        return p;
+    }
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
     let p = if cfg!(target_os = "macos") {
         PathBuf::from(&home).join("Library/Application Support/Nemo Monitor")

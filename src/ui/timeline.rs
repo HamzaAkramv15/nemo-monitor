@@ -21,7 +21,33 @@ pub struct TimelineState {
 }
 
 /// (id, label, unit) of what can be charted, for the readings this computer has
-pub fn choices(env: &Env) -> Vec<(String, String, Unit)> {
+/// the older samples file (one reading a minute) as chart points, for the readings it has: the same things the recorded history charts, plus what only it has
+pub fn legacy_points(samples: &[nemo_monitor_core::history::Sample], id: &str) -> Vec<Point> {
+    let f: fn(&nemo_monitor_core::history::Sample) -> Option<f32> = match id {
+        "cpu.load1" => |s| Some(s.load1),
+        "mem.used_pct" => |s| Some(s.mem),
+        "mem.psi.some.avg10" => |s| if s.psi >= 0.0 { Some(s.psi) } else { None },
+        "legacy.cpu" => |s| Some(s.cpu),
+        "legacy.disk_r" => |s| Some(s.disk_r),
+        "legacy.disk_w" => |s| Some(s.disk_w),
+        "legacy.net_rx" => |s| Some(s.net_rx),
+        "legacy.net_tx" => |s| Some(s.net_tx),
+        _ => return vec![],
+    };
+    samples.iter().filter_map(|s| f(s).map(|v| Point { at_ms: s.ts as i64 * 1000, avg: v as f64, min: v as f64, max: v as f64 })).collect()
+}
+
+/// recorded readings, with the older samples filling the time before the first recorded one
+pub fn merged(store_pts: Vec<Point>, legacy: Vec<Point>, from: i64, to: i64) -> (Vec<Point>, usize, usize) {
+    let first = store_pts.first().map(|p| p.at_ms).unwrap_or(i64::MAX);
+    let old: Vec<Point> = legacy.into_iter().filter(|p| p.at_ms >= from && p.at_ms <= to && p.at_ms < first).collect();
+    let (n_store, n_old) = (store_pts.len(), old.len());
+    let mut all = old;
+    all.extend(store_pts);
+    (all, n_store, n_old)
+}
+
+pub fn choices(env: &Env, samples: &[nemo_monitor_core::history::Sample]) -> Vec<(String, String, Unit)> {
     let mut v: Vec<(String, String, Unit)> = vec![];
     let has = |id: &str| env.latest.iter().any(|m| m.id == id && m.is_ok());
     for (id, label, unit) in [("cpu.load1", "Load", Unit::Count), ("mem.used_pct", "Memory in use", Unit::Percent), ("mem.psi.some.avg10", "Waiting for memory", Unit::Percent), ("swap.used_pct", "Swap in use", Unit::Percent), ("cpu.freq.mhz", "Processor speed", Unit::Megahertz), ("bat.power_w", "Power drawn", Unit::Watt), ("bat.percent", "Battery charge", Unit::Percent)] {
@@ -39,6 +65,12 @@ pub fn choices(env: &Env) -> Vec<(String, String, Unit)> {
     for m in env.latest.iter().filter(|m| m.is_ok() && m.id.starts_with("disk.") && m.id.ends_with("write_lat_ms")) {
         v.push((m.id.clone(), "Disk write wait".into(), Unit::Millis));
         break;
+    }
+    // what the older samples file has and the recorded history does not (it is the same computer's history, so it is offered the same way)
+    if !samples.is_empty() {
+        for (id, label, unit) in [("legacy.cpu", "Processor use", Unit::Percent), ("legacy.disk_r", "Disk reading", Unit::BytesPerSec), ("legacy.disk_w", "Disk writing", Unit::BytesPerSec), ("legacy.net_rx", "Network download", Unit::BytesPerSec), ("legacy.net_tx", "Network upload", Unit::BytesPerSec)] {
+            v.push((id.into(), label.into(), unit));
+        }
     }
     v
 }
@@ -79,10 +111,10 @@ fn when(ms: i64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.year, tm.mon, tm.day, tm.hour, tm.min)
 }
 
-pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level::Level) {
+pub fn show(ui: &mut Ui, env: &Env, samples: &[nemo_monitor_core::history::Sample], st: &mut TimelineState, level: crate::level::Level) {
     use crate::level::Level;
     let Some(store) = env.store.clone() else { return dim(ui, "Starting…") };
-    let mut ch = choices(env);
+    let mut ch = choices(env, samples);
     if level == Level::Beginner {
         // one chart a person understands: how busy the computer was, and how full memory was
         ch.retain(|c| c.0 == "cpu.load1" || c.0 == "mem.used_pct");
@@ -109,12 +141,24 @@ pub fn show(ui: &mut Ui, env: &Env, st: &mut TimelineState, level: crate::level:
     let (id, label, unit) = ch[st.metric].clone();
     let now = now_ms() as i64;
     let span = RANGES[st.range].1;
-    let (pts, events) = match store.lock() {
+    let (store_pts, events) = match store.lock() {
         Ok(g) => (g.series(&id, now - span, now, 400).unwrap_or_default(), g.events(now - span, now).unwrap_or_default()),
         Err(_) => (vec![], vec![]),
     };
+    let (pts, n_store, n_old) = merged(store_pts, legacy_points(samples, &id), now - span, now);
     card(ui, |ui| {
         ui.label(RichText::new(&label).size(15.0).strong());
+        // where the points come from and how far back they go, always
+        let first = pts.first().map(|p| p.at_ms);
+        let source = match (n_store > 0, n_old > 0) {
+            (true, true) => crate::i18n::trf("From the recorded history and the older samples file (one reading a minute), going back to {}.", &[&when(first.unwrap_or(now))]),
+            (true, false) => crate::i18n::trf("From the recorded history, going back to {}.", &[&when(first.unwrap_or(now))]),
+            (false, true) => crate::i18n::trf("From the older samples file (one reading a minute), going back to {}.", &[&when(first.unwrap_or(now))]),
+            _ => String::new(),
+        };
+        if !source.is_empty() {
+            dim(ui, source);
+        }
         if pts.len() < 3 {
             dim(ui, if env.recording { "Not enough readings in this span yet." } else { "Only the readings since this window opened exist: turn on the history switch above to keep it." });
         } else {
