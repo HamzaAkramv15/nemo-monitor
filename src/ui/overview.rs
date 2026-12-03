@@ -25,22 +25,64 @@ fn app_link(ui: &mut Ui, name: &str, goto: &mut Goto) {
     }
 }
 
-pub fn health_strip(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
-    // nothing to say until the first answer, and nothing when this is not a Nemo desktop (no shell to ask)
-    let Some(f) = c.health else { return };
-    if matches!(f.health, Err(crate::nemo::Problem::NoNemo)) {
+/// Is a Nemo desktop what this person is running? The shell has to answer the health question AND be running in this session: a computer that merely has the files
+/// installed, or another desktop, gets none of the Nemo desktop's findings (they would be about something it does not have).
+pub fn nemo_desktop_present(c: &Ctx) -> bool {
+    let answers = c.health.is_some_and(|f| !matches!(f.health, Err(crate::nemo::Problem::NoNemo)));
+    answers && c.snap.procs.iter().any(|p| p.name == "nemo-shell")
+}
+
+/// the first sentence of an explanation: a beginner needs what is the matter, not the command that fixes it
+pub fn first_sentence(s: &str) -> String {
+    let t = s.trim();
+    let mut end = t.len();
+    for (i, _) in t.match_indices(|c| c == '.' || c == '!' || c == '?') {
+        let rest = &t[i + 1..];
+        if rest.is_empty() || rest.starts_with(' ') {
+            end = i + 1;
+            break;
+        }
+    }
+    t[..end].to_string()
+}
+
+/// The Nemo desktop's own findings, kept apart from the computer's verdict: a separate card, below it, only on a Nemo desktop, in plain words. What the desktop says is
+/// shown (what is the matter and why, in its own sentence), never just a command to run.
+pub fn desktop_card(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
+    if !nemo_desktop_present(c) {
         return;
     }
-    let (sev, line) = super::health::headline(Some(f), 0);
+    let Some(f) = c.health else { return };
+    let Ok(h) = &f.health else { return };
     card(ui, |ui| {
-        // wrapped: a long sentence takes the line, and the button goes under it instead of off the edge
-        ui.horizontal_wrapped(|ui| {
-            status_icon(ui, sev, 18.0);
-            ui.add(egui::Label::new(RichText::new(format!("{} {line}", crate::i18n::tr("Desktop:"))).size(15.0)).wrap());
-            if sev != Sev::Good && small_btn(ui, "Open health").clicked() {
-                *goto = Some(Tab::Health);
+        section(ui, Icon::Health, &crate::i18n::tr("Your Nemo desktop"));
+        if h.findings.is_empty() {
+            ui.label(RichText::new(crate::i18n::tr("The desktop reports nothing to fix.")).color(c_good()));
+            return;
+        }
+        let take = if c.level == Level::Beginner { 2 } else { 3 };
+        for fi in h.findings.iter().take(take) {
+            ui.horizontal_wrapped(|ui| {
+                let sev = match fi.sev {
+                    crate::nemo::Sev::Error => Sev::Bad,
+                    crate::nemo::Sev::Warning => Sev::Warn,
+                    _ => Sev::Note,
+                };
+                status_icon(ui, sev, 16.0);
+                ui.label(RichText::new(&fi.what).strong());
+            });
+            let why = if c.level == Level::Beginner { first_sentence(&fi.why) } else { fi.why.clone() };
+            if !why.is_empty() {
+                ui.add(egui::Label::new(RichText::new(why).color(c_dim())).wrap());
             }
-        });
+            ui.add_space(S1);
+        }
+        if h.findings.len() > take {
+            dim(ui, crate::i18n::trf("and {} more", &[&(h.findings.len() - take).to_string()]));
+        }
+        if small_btn(ui, "See details and what to do").clicked() {
+            *goto = Some(Tab::Health);
+        }
     });
     ui.add_space(S3);
 }
@@ -83,7 +125,6 @@ fn sensors_card(ui: &mut Ui, c: &Ctx) {
 }
 
 pub fn show(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
-    health_strip(ui, c, goto);
     match c.level {
         Level::Beginner => beginner(ui, c, goto),
         Level::Intermediate => {
@@ -154,6 +195,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     });
     ui.add_space(S3);
+    desktop_card(ui, c, goto);
 
     let words = |frac: f32, lo: &'static str, mid: &'static str, hi: &'static str| if frac < 0.4 { lo } else if frac < 0.8 { mid } else { hi };
     let disk = root_disk(c);
@@ -278,6 +320,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     });
     ui.add_space(S3);
+    desktop_card(ui, c, goto);
 
     let mp = mem_pct(c);
     let disk = root_disk(c);
@@ -406,6 +449,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     });
     ui.add_space(S3);
+    desktop_card(ui, c, goto);
 
     // ---- four live charts with statistics
     let dmax = History::max_of(&c.hist.disk_r, 1e6).max(History::max_of(&c.hist.disk_w, 1e6)) * 1.1;
