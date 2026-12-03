@@ -60,7 +60,7 @@ pub fn desktop_card(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             ui.label(RichText::new(crate::i18n::tr("The desktop reports nothing to fix.")).color(c_good()));
             return;
         }
-        let take = if c.level == Level::Beginner { 2 } else { 3 };
+        let take = if c.level == Level::Beginner { 1 } else { 3 };
         for fi in h.findings.iter().take(take) {
             ui.horizontal_wrapped(|ui| {
                 let sev = match fi.sev {
@@ -294,6 +294,41 @@ fn metric_tile(ui: &mut Ui, icon: Icon, inv: &'static str, name: &str, big: Stri
     });
 }
 
+/// The numbers behind the tiles that the beginner view leaves out: the technical view's own content (the tiles above only repeat the headline of each)
+fn key_readings(ui: &mut Ui, c: &Ctx) {
+    let s = c.snap;
+    let metric = |id: &str| c.env.latest.iter().find(|m| m.id == id && m.is_ok()).and_then(|m| m.value);
+    card(ui, |ui| {
+        section(ui, Icon::Performance, "Key readings");
+        ui.horizontal_wrapped(|ui| {
+            let per_core = s.load.0 / s.cores.len().max(1) as f64;
+            stat(ui, "Load 1 / 5 / 15 min", &format!("{:.2} · {:.2} · {:.2}", s.load.0, s.load.1, s.load.2), if per_core > 1.0 { c_warn() } else { c_text() });
+            ui.add_space(S3);
+            stat(ui, "Load per core", &format!("{:.2}", per_core), if per_core > 1.0 { c_warn() } else { c_text() });
+            ui.add_space(S3);
+            stat(ui, "Memory available", &level::bytes(s.mem_avail), c_text());
+            ui.add_space(S3);
+            if let Some(p) = metric("mem.psi.some.avg10") {
+                stat(ui, "Waiting for memory", &format!("{:.1}%", p), if p >= 10.0 { c_warn() } else { c_text() });
+                ui.add_space(S3);
+            }
+            if s.swap_total > 0 {
+                stat(ui, "Swap used", &format!("{} of {}", level::bytes(s.swap_used), level::bytes(s.swap_total)), c_text());
+                ui.add_space(S3);
+            }
+            stat(ui, "Disk read / write", &format!("{} / {}", level::rate(s.disk_read_bps), level::rate(s.disk_write_bps)), c_text());
+            ui.add_space(S3);
+            stat(ui, "Network down / up", &format!("{} / {}", level::rate(s.net_rx_bps), level::rate(s.net_tx_bps)), c_text());
+            ui.add_space(S3);
+            if let Some(t) = nemo_monitor_core::collect::sensors::cpu_package(&c.env.latest).and_then(|m| m.value) {
+                stat(ui, "Processor temperature", &format!("{:.0} °C", t), if t >= 85.0 { c_warn() } else { c_text() });
+                ui.add_space(S3);
+            }
+            stat(ui, "Processes", &s.procs.len().to_string(), c_text());
+        });
+    });
+}
+
 fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let s = c.snap;
     let w = worst(c.findings);
@@ -326,7 +361,7 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     let disk = root_disk(c);
     let du = disk.map(|d| 100.0 - d.avail as f32 * 100.0 / d.total.max(1) as f32).unwrap_or(0.0);
     let mx = History::max_of(&c.hist.net_rx, 100_000.0);
-    if ui.available_width() < 640.0 {
+    if ui.available_width() < 980.0 {
         columns(ui, 2, |cols| {
         metric_tile(&mut cols[0], Icon::Cpu, "slow", "CPU", format!("{:.0}%", s.cpu_total), format!("{} cores", s.cores.len()), load_color(s.cpu_total, 60.0, 85.0), &c.hist.cpu, 100.0, Tab::Performance, goto);
         metric_tile(&mut cols[1], Icon::Memory, "memory", "Memory", format!("{:.0}%", mp), format!("{} of {}", level::bytes(s.mem_used), level::bytes(s.mem_total)), super::memory_color(c), &c.hist.mem, 100.0, Tab::Performance, goto);
@@ -344,6 +379,8 @@ fn technical(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             metric_tile(&mut cols[3], Icon::Network, "network", "Network", level::rate(s.net_rx_bps), format!("up {}", level::rate(s.net_tx_bps)), c_info(), &c.hist.net_rx, mx, Tab::Network, goto);
         });
     }
+    ui.add_space(S3);
+    key_readings(ui, c);
     ui.add_space(S3);
 
     columns(ui, 2, |cols| {
@@ -450,6 +487,8 @@ fn advanced(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
     });
     ui.add_space(S3);
     desktop_card(ui, c, goto);
+    key_readings(ui, c);
+    ui.add_space(S3);
 
     // ---- four live charts with statistics
     let dmax = History::max_of(&c.hist.disk_r, 1e6).max(History::max_of(&c.hist.disk_w, 1e6)) * 1.1;

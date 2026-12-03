@@ -143,11 +143,11 @@ pub struct Focus {
 /// ONE vocabulary for how much of the computer something uses, everywhere (Overview, Processes, Performance): resting, light, moderate, heavy. `pct` is the share of the
 /// whole computer's processing power, 0 to 100.
 pub fn load_word(pct: f32) -> (&'static str, eframe::egui::Color32) {
-    if pct < 2.0 {
+    if pct < 3.0 {
         ("resting", crate::theme::c_good())
-    } else if pct < 10.0 {
+    } else if pct < 20.0 {
         ("light", crate::theme::c_good())
-    } else if pct < 40.0 {
+    } else if pct < 50.0 {
         ("moderate", crate::theme::c_warn())
     } else {
         ("heavy", crate::theme::c_bad())
