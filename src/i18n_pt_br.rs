@@ -56,6 +56,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Apps", "Apps"),
     ("Apps are summed across all their helper processes.", "Os apps são somados entre todos os seus processos auxiliares."),
     ("Area", "Área"),
+    ("Ask something else", "Perguntar outra coisa"),
     ("Asking the desktop how it is doing…", "Perguntando à área de trabalho como ela está…"),
     ("Asleep to save the battery. It wakes by itself when a program needs it. This is normal, and it is not woken just to read it.", "Dormindo para economizar bateria. Acorda sozinha quando um programa precisa. É normal, e ela não é acordada só para ser lida."),
     ("Attention", "Atenção"),

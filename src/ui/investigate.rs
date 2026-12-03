@@ -140,7 +140,7 @@ pub fn window(ctx: &egui::Context, env: &Env, st: &mut InvState, level: Level, o
     let frame = egui::Frame::new().fill(c_sidebar()).stroke(egui::Stroke::new(1.0_f32, c_border())).inner_margin(egui::Margin::same(14));
     let mut body = |ui: &mut Ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("Find out why")).strong().size(16.0));
+            ui.label(RichText::new(tr("Find out why").to_uppercase()).size(20.0).family(egui::FontFamily::Name("pixel".into())).color(c_accent()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if small_btn(ui, "Close").clicked() {
                     *open = false;
@@ -149,15 +149,37 @@ pub fn window(ctx: &egui::Context, env: &Env, st: &mut InvState, level: Level, o
         });
         ui.add_space(S1);
         egui::ScrollArea::vertical().id_salt("inv_scroll").auto_shrink([false, false]).show(ui, |ui| {
-            // the other questions, so nothing that was a page before is lost
-            ui.horizontal_wrapped(|ui| {
+            // the questions: a list in the sidebar's own style, folded away once there is an answer to read
+            let have = st.answer.is_some() || st.loading.is_some();
+            let mut pick: Option<&'static str> = None;
+            let mut list = |ui: &mut Ui, st: &InvState| {
                 for (id, q) in inv::QUESTIONS {
                     let on = st.answer.as_ref().is_some_and(|a| a.id == *id) || st.loading.as_ref().is_some_and(|l| l.id == *id);
-                    if toggle(ui, &tr(q), on).clicked() {
-                        st.ask(env, id, ui.ctx());
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::click());
+                    if on {
+                        ui.painter().rect_filled(rect, egui::CornerRadius::same(radius().min(3)), c_accent().gamma_multiply(0.26));
+                        ui.painter().rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height())), egui::CornerRadius::ZERO, c_accent());
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, egui::CornerRadius::same(radius().min(3)), c_card());
+                    }
+                    let (shown, _) = (tr(q).to_string(), ());
+                    ui.painter().with_clip_rect(rect).text(rect.left_center() + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, shown.clone(), egui::FontId::proportional(13.5), if on { c_text() } else { c_dim() });
+                    crate::drive::reg(q, rect);
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, shown.clone()));
+                    crate::widgets::focus_ring(ui, &resp, rect);
+                    if resp.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                        pick = Some(id);
                     }
                 }
-            });
+            };
+            if have {
+                egui::CollapsingHeader::new(RichText::new(tr("Ask something else")).color(c_dim())).id_salt("inv_questions").show(ui, |ui| list(ui, st));
+            } else {
+                list(ui, st);
+            }
+            if let Some(id) = pick {
+                st.ask(env, id, ui.ctx());
+            }
             ui.add_space(S2);
             if st.loading.is_some() {
                 ui.horizontal(|ui| {
@@ -186,24 +208,31 @@ pub fn window(ctx: &egui::Context, env: &Env, st: &mut InvState, level: Level, o
 }
 
 fn answer(ui: &mut Ui, a: &Answer, level: Level, goto: &mut Goto, open: &mut bool) {
-    ui.label(RichText::new(tr(a.question)).size(16.0).strong());
     let (sev, word) = match a.verdict {
         Verdict::Found => (crate::diagnostics::Sev::Warn, "Found"),
         Verdict::NothingFound => (crate::diagnostics::Sev::Good, "Nothing found"),
         Verdict::CannotTell => (crate::diagnostics::Sev::Note, "Cannot tell"),
     };
+    card(ui, |ui| {
     ui.horizontal(|ui| {
+        status_icon(ui, sev, 26.0);
+        ui.add(egui::Label::new(RichText::new(tr(a.question)).size(17.0).strong()).wrap());
+    });
+    ui.add_space(S1);
+    ui.horizontal_wrapped(|ui| {
         status_chip(ui, sev, &tr(word));
         pill(ui, &tr(match a.confidence { Confidence::High => "sure", Confidence::Medium => "fairly sure", Confidence::Low => "not sure" }), c_info());
         if let Some(t) = a.started_ms {
             dim(ui, format!("{} {}", tr("since"), when(t)));
         }
     });
+    ui.add_space(S1);
     ui.add(egui::Label::new(RichText::new(&a.summary).size(14.5)).wrap());
     let list = |ui: &mut Ui, head: &str, items: &[String]| {
         if !items.is_empty() {
             ui.add_space(S2);
-            ui.label(RichText::new(tr(head)).color(c_dim()));
+            ui.separator();
+            small_caps(ui, head);
             for i in items {
                 ui.add(egui::Label::new(format!("•  {i}")).wrap());
             }
@@ -212,7 +241,8 @@ fn answer(ui: &mut Ui, a: &Answer, level: Level, goto: &mut Goto, open: &mut boo
     // beginner: the answer and what to do; technical: the measurements and causes too; advanced: everything
     if !a.evidence.is_empty() && level != Level::Beginner {
         ui.add_space(S2);
-        ui.label(RichText::new(tr("What was measured")).color(c_dim()));
+        ui.separator();
+        small_caps(ui, "What was measured");
         for (k, v) in &a.evidence {
             ui.horizontal_wrapped(|ui| {
                 ui.label(k);
@@ -235,10 +265,11 @@ fn answer(ui: &mut Ui, a: &Answer, level: Level, goto: &mut Goto, open: &mut boo
     ui.add_space(S2);
     let (tab, label) = page_for(a.id);
     ui.horizontal_wrapped(|ui| {
-        if btn(ui, tr(label)).clicked() {
+        if primary(ui, tr(label)).clicked() {
             *goto = Some(tab);
             *open = false;
         }
+    });
     });
 }
 
