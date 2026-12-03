@@ -339,6 +339,18 @@ pub fn demo_rename(name: String, exe: String, cmd: String) -> (String, String, S
     (n, e.clone(), e)
 }
 
+/// Refresh the named programs, then forget the ones that are gone: with a list of numbers sysinfo only drops a program when it is asked about it, so the ones that
+/// ended since the last round are named in a second, small call.
+#[cfg(target_os = "linux")]
+fn refresh_programs(sys: &mut System, alive: &[sysinfo::Pid], pk: ProcessRefreshKind) {
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(alive), true, pk);
+    let live: std::collections::HashSet<sysinfo::Pid> = alive.iter().copied().collect();
+    let gone: Vec<sysinfo::Pid> = sys.processes().keys().filter(|p| !live.contains(p)).copied().collect();
+    if !gone.is_empty() {
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&gone), true, pk);
+    }
+}
+
 fn fast_loop(shared: SharedRef, ctx: Repaint) {
     let mut sys = System::new();
     let mut users = Users::new_with_refreshed_list();
@@ -367,6 +379,14 @@ fn fast_loop(shared: SharedRef, ctx: Repaint) {
 
         sys.refresh_cpu_usage();
         sys.refresh_memory_specifics(MemoryRefreshKind::everything());
+        // only the programs, not their threads: asking for "all" makes sysinfo read the stat files of every thread of every program every second (some two thousand
+        // reads here, for rows that are then thrown away); naming the program numbers skips them
+        #[cfg(target_os = "linux")]
+        {
+            let pids: Vec<sysinfo::Pid> = std::fs::read_dir("/proc").into_iter().flatten().filter_map(|e| e.ok()).filter_map(|e| e.file_name().to_str().and_then(|n| n.parse::<usize>().ok())).map(sysinfo::Pid::from).collect();
+            refresh_programs(&mut sys, &pids, pk);
+        }
+        #[cfg(not(target_os = "linux"))]
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, pk);
         if tick % 15 == 0 {
             users.refresh();
@@ -1088,5 +1108,34 @@ mod demo_tests {
         assert_eq!(demo_rename("kworker/1:1".into(), String::new(), String::new()).0, "kworker/1:1");
         assert_eq!(demo_rename("systemd".into(), "/usr/lib/systemd/systemd".into(), String::new()).0, "systemd");
         assert_eq!(demo_rename("Setup.tmp".into(), "/x/Setup.tmp".into(), String::new()).0, demo_rename("Setup.tmp".into(), "/y/Setup.tmp".into(), String::new()).0, "the same name always maps to the same stand-in");
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod refresh_tests {
+    use super::*;
+
+    fn list_pids() -> Vec<sysinfo::Pid> {
+        std::fs::read_dir("/proc").unwrap().filter_map(|e| e.ok()).filter_map(|e| e.file_name().to_str().and_then(|n| n.parse::<usize>().ok())).map(sysinfo::Pid::from).collect()
+    }
+
+    /// refreshing by program number (no thread reads) still sees new programs, forgets ended ones, and lists programs, not threads
+    #[test]
+    fn refreshing_by_program_number_tracks_starts_and_ends_and_skips_threads() {
+        let pk = ProcessRefreshKind::nothing().with_cpu().with_memory();
+        let mut sys = System::new();
+        refresh_programs(&mut sys, &list_pids(), pk);
+        let before = sys.processes().len();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let cpid = sysinfo::Pid::from(child.id() as usize);
+        refresh_programs(&mut sys, &list_pids(), pk);
+        assert!(sys.process(cpid).is_some(), "a program that started is seen");
+        assert!(sys.processes().len() >= before, "and the list did not shrink");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        refresh_programs(&mut sys, &list_pids(), pk);
+        assert!(sys.process(cpid).is_none(), "a program that ended is forgotten");
+        let programs = list_pids().len();
+        assert!(sys.processes().len() <= programs + 5, "about one entry per program ({} entries for {} programs), not one per thread", sys.processes().len(), programs);
     }
 }

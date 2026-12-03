@@ -7,7 +7,7 @@ description = "Nemo Monitor: a system monitor that explains itself, in the look 
 [dependencies]
 nemo-monitor-core = { path = "core" }
 eframe = "0.31"
-sysinfo = "0.33"
+sysinfo = { version = "0.33", default-features = false, features = ["system", "user", "disk", "network", "component"] }
 plist = "1"
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }

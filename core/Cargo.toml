@@ -5,7 +5,7 @@ edition = "2021"
 description = "Nemo Monitor without a window: the collectors, the history, the explanations and the desktop's health (no UI crate in here)"
 
 [dependencies]
-sysinfo = "0.33"
+sysinfo = { version = "0.33", default-features = false, features = ["system", "user", "disk", "network", "component"] }
 plist = "1"
 serde_json = "1"
 # one file, the history of the machine (WAL); SQLite is compiled in, nothing to install
