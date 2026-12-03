@@ -215,6 +215,9 @@ pub fn classify(p: &ProcInfo, cg: &Cg) -> Class {
         Cg::SystemService(u) | Cg::UserService(u) | Cg::Session(u) => Some(u.clone()),
         _ => None,
     };
+    if p.status.to_lowercase().contains("zombie") {
+        ev.push("It has already finished: only its entry in the process table is left, until its parent collects the result. It uses no memory and cannot be ended.".into());
+    }
     if kernel_thread(p) {
         ev.push("It is a kernel thread: it has no program file and runs inside the kernel.".into());
         return Class { kind: Kind::System, confidence: Confidence::Confirmed, origin: Origin::Kernel, unit: None, evidence: ev };

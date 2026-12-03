@@ -360,9 +360,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
                 }
             });
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            dim(ui, crate::i18n::trf("{} processes", &[&c.snap.procs.len().to_string()]));
-        });
+        dim(ui, crate::i18n::trf("{} processes", &[&c.snap.procs.len().to_string()]));
     });
     if let Some((m, t, ok)) = &st.msg {
         if t.elapsed() < Duration::from_secs(8) {
