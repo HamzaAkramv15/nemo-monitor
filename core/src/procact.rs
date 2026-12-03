@@ -21,6 +21,8 @@ pub enum Refusal {
     Protected,
     NotYours,
     BadNice,
+    /// a zombie: the program has already ended, only its table entry is left
+    Finished,
 }
 
 impl Refusal {
@@ -31,11 +33,19 @@ impl Refusal {
             Refusal::Protected => "This is a critical part of the desktop or system: stopping it would crash or log you out.",
             Refusal::NotYours => "Another user owns this process, and this monitor does not ask for administrator rights.",
             Refusal::BadNice => "Priority can only be lowered here (0 to 19).",
+            Refusal::Finished => "This program has already finished: only its entry is left until its parent collects it. There is nothing to end, pause or slow down.",
         }
     }
 }
 
 pub fn check(a: Action, pid: u32, me: u32, owner_uid: Option<u32>, my_uid: u32, protected: bool) -> Result<(), Refusal> {
+    check_state(a, pid, me, owner_uid, my_uid, protected, false)
+}
+
+pub fn check_state(a: Action, pid: u32, me: u32, owner_uid: Option<u32>, my_uid: u32, protected: bool, zombie: bool) -> Result<(), Refusal> {
+    if zombie && pid > 1 && pid != me {
+        return Err(Refusal::Finished);
+    }
     if pid <= 1 {
         return Err(Refusal::System);
     }
@@ -101,6 +111,7 @@ mod tests {
         assert_eq!(ok(Action::Nice(20), 800, Some(1000), false), Err(Refusal::BadNice));
         assert_eq!(ok(Action::Nice(10), 800, Some(1000), false), Ok(()));
         assert_eq!(ok(Action::Pause, 800, Some(1000), false), Ok(()));
+        assert_eq!(check_state(Action::ForceEnd, 800, 500, Some(1000), 1000, false, true), Err(Refusal::Finished), "a zombie cannot be ended: it has already ended");
     }
 
     #[test]

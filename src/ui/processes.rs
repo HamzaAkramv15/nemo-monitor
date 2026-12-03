@@ -863,7 +863,7 @@ fn side_detail(ui: &mut Ui, c: &Ctx, st: &mut ProcState, groups: &[Group], group
 }
 
 fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Info, grouped: bool) {
-    let killable = info.safety != Safety::Never && p.lead.pid > 1 && p.lead.pid != std::process::id();
+    let killable = info.safety != Safety::Never && p.lead.pid > 1 && p.lead.pid != std::process::id() && !p.lead.status.to_lowercase().contains("zombie");
     ui.horizontal(|ui| {
         if grouped {
             dim(ui, "To close a whole app, quit it from its menu (Ctrl+Q in most apps).");
@@ -879,7 +879,8 @@ fn end_button(ui: &mut Ui, st: &mut ProcState, p: &Picked, info: &knowledge::Inf
         let mut act: Option<(Action, &str)> = None;
         ui.horizontal_wrapped(|ui| {
             for (a, label, tip) in [(Action::Pause, "Pause", "Freeze it where it is; Resume continues it."), (Action::Resume, "Resume", "Continue a paused process."), (Action::Nice(10), "Lower priority", "Let other programs go first (niceness 10). It only slows this one when the computer is busy."), (Action::ForceEnd, "Force end", "Ends it at once without letting it save. Use only if End does not work.")] {
-                let ok = pa::check(a, pid, std::process::id(), pa::owner_of(pid), mine, protected);
+                let zombie = p.lead.status.to_lowercase().contains("zombie");
+                let ok = pa::check_state(a, pid, std::process::id(), pa::owner_of(pid), mine, protected, zombie);
                 let r = ui.add_enabled(ok.is_ok(), egui::Button::new(label)).on_hover_text(match &ok { Ok(()) => tip.to_string(), Err(e) => e.text().to_string() });
                 if ok.is_ok() { crate::drive::reg(label, r.rect); } else { crate::drive::reg(&format!("{label} (unavailable)"), r.rect); }
                 if r.clicked() {
