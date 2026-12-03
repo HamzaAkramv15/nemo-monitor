@@ -167,9 +167,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         }
                         if let Some(t) = ch.tab {
                             ui.add_space(S1);
-                            if btn(ui, format!("Show me in {}", t.name())).clicked() {
-                                *goto = Some(t);
-                            }
+                            super::show_me(ui, format!("Show me in {}", t.name()), false, t, ch.target.as_ref(), &ch.title, goto);
                         }
                     });
                 });
@@ -198,9 +196,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         ui.add(egui::Label::new(format!("   \u{2022}  {}", crate::i18n::tr(step))).wrap());
                     }
                     if let Some(t) = ch.tab {
-                        if small_btn(ui, format!("Show me in {}", t.name())).clicked() {
-                            *goto = Some(t);
-                        }
+                        super::show_me(ui, format!("Show me in {}", t.name()), true, t, ch.target.as_ref(), &ch.title, goto);
                     }
                 }
                 ui.add_space(S2);
@@ -355,6 +351,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
         ui,
         420.0,
         320.0,
+        true,
         |ui, _w, h| {
             let out = table::table(ui, &cols, &rows, sel_now, sort_now, (h - 36.0).max(240.0));
             out_sort = out.sort_col;
@@ -410,9 +407,7 @@ fn technical(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                     }
                     if let Some(t) = ch.tab {
                         ui.add_space(S2);
-                        if btn(ui, format!("Open {}", t.name())).clicked() {
-                            *goto = Some(t);
-                        }
+                        super::show_me(ui, format!("Show me in {}", t.name()), false, t, ch.target.as_ref(), &ch.title, goto);
                     }
                 });
             }
@@ -582,9 +577,7 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                 }
                 if let Some(t) = ch.tab {
                     ui.add_space(S2);
-                    if btn(ui, format!("Open {}", t.name())).clicked() {
-                        *goto = Some(t);
-                    }
+                    super::show_me(ui, format!("Show me in {}", t.name()), false, t, ch.target.as_ref(), &ch.title, goto);
                 }
             });
         });

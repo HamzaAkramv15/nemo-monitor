@@ -274,6 +274,124 @@ pub fn parse_running(text: &str) -> HashMap<String, u32> {
     m
 }
 
+/// a service that is in the failed state, with why (as far as systemd says) and since when
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FailedUnit {
+    /// the unit name as systemd writes it (`app-picom@autostart.service`)
+    pub unit: String,
+    /// a name a person can read
+    pub title: String,
+    pub description: String,
+    /// "your own services" (the user manager) or "the computer's" (the system manager)
+    pub user: bool,
+    /// `exit-code`, `signal`, `timeout`, `core-dump`, `start-limit-hit`…
+    pub result: String,
+    pub exit_status: Option<i32>,
+    pub since: String,
+}
+
+/// `systemctl list-units --failed --plain --no-legend` → unit and description of each failed unit (the unit name may contain `\x2d` escapes)
+pub fn parse_failed_list(text: &str, user: bool) -> Vec<FailedUnit> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim_start_matches(|c: char| c == '●' || c == '*' || c == ' ');
+            let mut it = l.split_whitespace();
+            let unit = it.next()?.to_string();
+            if !unit.contains('.') {
+                return None;
+            }
+            // LOAD ACTIVE SUB DESCRIPTION…
+            let (_load, active, _sub) = (it.next()?, it.next()?, it.next()?);
+            if active != "failed" {
+                return None;
+            }
+            let description = it.collect::<Vec<_>>().join(" ");
+            let title = crate::identity::unescape_unit(unit.trim_end_matches(".service").trim_start_matches("app-").trim_end_matches("@autostart"));
+            Some(FailedUnit { title: if description.is_empty() { title } else { description.clone() }, unit, description, user, ..Default::default() })
+        })
+        .collect()
+}
+
+/// `systemctl show -p Result,ExecMainStatus,InactiveEnterTimestamp` for one unit
+pub fn parse_unit_show(text: &str, u: &mut FailedUnit) {
+    for l in text.lines() {
+        if let Some(v) = l.strip_prefix("Result=") {
+            u.result = v.to_string();
+        } else if let Some(v) = l.strip_prefix("ExecMainStatus=") {
+            u.exit_status = v.parse().ok();
+        } else if let Some(v) = l.strip_prefix("InactiveEnterTimestamp=") {
+            u.since = v.to_string();
+        }
+    }
+}
+
+/// what a failure means, in a sentence
+pub fn explain_failure(u: &FailedUnit) -> String {
+    let what = match u.result.as_str() {
+        "exit-code" => match u.exit_status {
+            Some(c) => format!("It started and then stopped with an error (exit code {c})."),
+            None => "It started and then stopped with an error.".to_string(),
+        },
+        "signal" | "core-dump" => "It crashed.".to_string(),
+        "timeout" => "It did not start or stop in time.".to_string(),
+        "start-limit-hit" => "It failed so often in a row that systemd stopped trying.".to_string(),
+        "resources" => "The system could not give it what it needed to start.".to_string(),
+        "" => "systemd says it failed, and gives no reason.".to_string(),
+        other => format!("It failed ({other})."),
+    };
+    format!("{what} {}", if u.user { "It is one of your own services: nothing else depends on it staying down, and it will not be started again by itself." } else { "It is one of the computer's own services." })
+}
+
+fn run_with_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
+    let mut ch = std::process::Command::new(cmd).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().ok()?;
+    let t0 = std::time::Instant::now();
+    loop {
+        match ch.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if t0.elapsed().as_secs() >= secs => {
+                let _ = ch.kill();
+                let _ = ch.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => return None,
+        }
+    }
+    use std::io::Read;
+    let mut s = String::new();
+    ch.stdout.take()?.read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// every failed service of the user's manager and of the system's
+pub fn failed_units() -> Vec<FailedUnit> {
+    let mut out = vec![];
+    for user in [true, false] {
+        let mut args: Vec<&str> = if user { vec!["--user"] } else { vec![] };
+        args.extend(["list-units", "--failed", "--plain", "--no-legend", "--no-pager", "--type=service"]);
+        let Some(t) = run_with_timeout("systemctl", &args, 5) else { continue };
+        for mut u in parse_failed_list(&t, user) {
+            let mut a: Vec<&str> = if user { vec!["--user"] } else { vec![] };
+            a.extend(["show", &u.unit, "-p", "Result,ExecMainStatus,InactiveEnterTimestamp"]);
+            if let Some(s) = run_with_timeout("systemctl", &a, 3) {
+                parse_unit_show(&s, &mut u);
+            }
+            out.push(u);
+        }
+    }
+    out
+}
+
+/// the last lines the journal has for a unit (what it said as it failed), on demand
+pub fn unit_journal(unit: &str, user: bool) -> Option<String> {
+    if !crate::startctl::valid_unit_name(unit) {
+        return None;
+    }
+    let mut a: Vec<&str> = if user { vec!["--user"] } else { vec![] };
+    a.extend(["-u", unit, "-n", "8", "--no-pager", "-o", "cat"]);
+    run_with_timeout("journalctl", &a, 5).map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
 pub fn startup() -> Vec<StartupItem> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut items = vec![];
@@ -506,6 +624,22 @@ mod tests {
         assert_eq!(start_kind(&svc), StartKind::Service);
         let sys = StartupItem { scope: "Computer start (system service)".into(), user_added: false, ..Default::default() };
         assert_eq!(start_kind(&sys), StartKind::System);
+    }
+
+    #[test]
+    fn failed_units_are_parsed_with_their_escapes_and_reasons() {
+        let t = "● app-light\\x2dlocker@autostart.service            loaded failed failed Screen Locker\napp-picom@autostart.service loaded failed failed picom\nfoo.service loaded active running not failed\n";
+        let v = parse_failed_list(t, true);
+        assert_eq!(v.len(), 2, "only the failed ones: {v:?}");
+        assert_eq!(v[0].unit, "app-light\\x2dlocker@autostart.service");
+        assert_eq!(v[0].title, "Screen Locker");
+        let mut u = v[1].clone();
+        parse_unit_show("Result=exit-code\nExecMainStatus=1\nInactiveEnterTimestamp=Tue 2026-12-01 09:02:22 EET\n", &mut u);
+        assert_eq!((u.result.as_str(), u.exit_status), ("exit-code", Some(1)));
+        assert!(explain_failure(&u).contains("exit code 1") && explain_failure(&u).contains("your own services"));
+        assert!(explain_failure(&FailedUnit { result: "timeout".into(), ..Default::default() }).contains("in time"));
+        assert!(explain_failure(&FailedUnit::default()).contains("no reason"), "an unknown reason is said, not invented");
+        assert!(unit_journal("x; reboot.service", true).is_none(), "a unit name is checked before it is passed on");
     }
 
     #[test]

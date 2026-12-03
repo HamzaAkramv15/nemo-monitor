@@ -570,32 +570,36 @@ pub fn term_label(ui: &mut Ui, text: RichText, key: &str) -> egui::Response {
     }
 }
 
-/// A list and its detail pane: side by side when there is room for both, stacked (the list, then the detail below it) when there is not, so neither is squeezed
-/// into a sliver. `list` gets the width and the height it may use; `detail` gets its width.
-pub fn split(ui: &mut Ui, min_list: f32, min_detail: f32, list: impl FnOnce(&mut Ui, f32, f32), detail: impl FnOnce(&mut Ui, f32)) {
+/// A list and its detail pane: side by side when there is room for both, otherwise one above the other, with the page's height shared between them so that the
+/// selected thing is always on screen next to the list (the detail has its own scroll). `has_detail`: something is selected.
+pub fn split(ui: &mut Ui, min_list: f32, min_detail: f32, has_detail: bool, list: impl FnOnce(&mut Ui, f32, f32), detail: impl FnOnce(&mut Ui, f32)) {
     let avail = ui.available_size();
+    let page_h = avail.y.min(ui.ctx().screen_rect().height()).max(320.0);
     if avail.x >= min_list + min_detail + 12.0 {
         let dw = (avail.x * 0.42).clamp(min_detail, 400.0);
         let tw = avail.x - dw - 12.0;
-        let h = avail.y.max(320.0);
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(tw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            ui.allocate_ui_with_layout(vec2(tw, page_h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 ui.set_width(tw);
-                list(ui, tw, h);
+                list(ui, tw, page_h);
             });
-            ui.allocate_ui_with_layout(vec2(dw, h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            ui.allocate_ui_with_layout(vec2(dw, page_h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 ui.set_width(dw);
                 egui::ScrollArea::vertical().id_salt("split_detail").auto_shrink([false, false]).show(ui, |ui| detail(ui, dw));
             });
         });
     } else {
         let w = avail.x;
-        let lh = (avail.y * 0.6).clamp(380.0, 560.0);
-        ui.allocate_ui_with_layout(vec2(w, lh), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            list(ui, w, lh);
+        let list_h = if has_detail { (page_h * 0.44).max(210.0) } else { page_h };
+        ui.allocate_ui_with_layout(vec2(w, list_h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            list(ui, w, list_h);
         });
-        ui.add_space(S3);
-        detail(ui, w);
+        if has_detail {
+            ui.add_space(S2);
+            egui::ScrollArea::vertical().id_salt("split_detail_stacked").auto_shrink([false, false]).max_height((page_h - list_h - S2).max(160.0)).show(ui, |ui| detail(ui, w));
+        } else {
+            detail(ui, w);
+        }
     }
 }
 

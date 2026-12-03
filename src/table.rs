@@ -34,6 +34,35 @@ pub struct Out {
 
 const ROW_H: f32 = 30.0;
 
+static SCROLL_TO: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// ask the next table that has a row with this id to scroll it into view (and forget the request once it has)
+pub fn scroll_to_row(id: u64) {
+    if let Ok(mut g) = SCROLL_TO.lock() {
+        *g = Some(id);
+    }
+}
+
+/// `text` cut to `max_w` points with an ellipsis, and whether it was cut
+fn fit(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> (String, bool) {
+    let w = |t: &str| ui.painter().layout_no_wrap(t.to_string(), font.clone(), Color32::WHITE).size().x;
+    if w(text) <= max_w {
+        return (text.to_string(), false);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2;
+        let t: String = chars[..mid].iter().collect::<String>() + "…";
+        if w(&t) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    (chars[..lo].iter().collect::<String>().trim_end().to_string() + "…", true)
+}
+
 pub fn table(
     ui: &mut Ui,
     cols: &[Col],
@@ -92,7 +121,35 @@ fn table_body(
         x += widths[i];
     }
 
-    ScrollArea::vertical().auto_shrink([false, false]).max_height(height).show_rows(ui, ROW_H, rows.len(), |ui, range| {
+    // arrow keys move the selection (when no text field has the keyboard); Home and End go to the ends; the moved-to row is scrolled into view
+    let mut want_scroll: Option<usize> = None;
+    if !ui.ctx().wants_keyboard_input() && !rows.is_empty() {
+        let cur = selected.and_then(|id| rows.iter().position(|r| r.id == id));
+        let step = ui.input(|i| {
+            if i.key_pressed(egui::Key::ArrowDown) { Some(1i64) } else if i.key_pressed(egui::Key::ArrowUp) { Some(-1) } else if i.key_pressed(egui::Key::PageDown) { Some(8) } else if i.key_pressed(egui::Key::PageUp) { Some(-8) } else { None }
+        });
+        if let (Some(st), Some(c)) = (step, cur) {
+            let n = (c as i64 + st).clamp(0, rows.len() as i64 - 1) as usize;
+            if n != c {
+                out.clicked = Some(rows[n].id);
+                want_scroll = Some(n);
+            }
+        }
+    }
+    if let Some(id) = SCROLL_TO.lock().ok().and_then(|g| *g) {
+        if let Some(i) = rows.iter().position(|r| r.id == id) {
+            want_scroll = Some(i);
+            if let Ok(mut g) = SCROLL_TO.lock() {
+                *g = None;
+            }
+        }
+    }
+    let mut area = ScrollArea::vertical().auto_shrink([false, false]).max_height(height);
+    if let Some(i) = want_scroll {
+        // put the row a little below the top, so the rows before it are visible too
+        area = area.vertical_scroll_offset((i as f32 - 2.0).max(0.0) * (ROW_H + ui.spacing().item_spacing.y));
+    }
+    area.show_rows(ui, ROW_H, rows.len(), |ui, range| {
         for ri in range {
             let row = &rows[ri];
             let (rect, resp) = ui.allocate_exact_size(vec2(total_w - 8.0, ROW_H), Sense::click());
@@ -101,10 +158,13 @@ fn table_body(
                 ui.painter().rect_filled(rect, CornerRadius::same(8), c_accent().linear_multiply(0.22));
                 ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, c_accent().linear_multiply(0.7)), egui::StrokeKind::Inside);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect, CornerRadius::same(8), c_card());
+                ui.painter().rect_filled(rect, CornerRadius::same(8), c_row_hover());
             } else if ri % 2 == 1 {
-                ui.painter().rect_filled(rect, CornerRadius::same(8), c_card().linear_multiply(0.55));
+                ui.painter().rect_filled(rect, CornerRadius::same(8), c_row_alt());
             }
+            // the row has a name for a screen reader: its first cell, then the others
+            let spoken = row.cells.iter().map(|c| match c { Cell::T(t) | Cell::C(t, _) | Cell::Bar(_, _, t) => t.as_str() }).collect::<Vec<_>>().join(", ");
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, spoken.clone()));
             let mut x = rect.left() + 10.0;
             let mut toggled_here = false;
             if let Some(ch) = row.check {
@@ -129,12 +189,21 @@ fn table_body(
                 let p = ui.painter().with_clip_rect(crect);
                 let right = cols[ci].right;
                 let (pos, al) = if right { (pos2(crect.right() - 4.0, crect.center().y), Align2::RIGHT_CENTER) } else { (pos2(crect.left(), crect.center().y), Align2::LEFT_CENTER) };
+                let f = FontId::proportional(13.5);
                 match cell {
                     Cell::T(t) => {
-                        p.text(pos, al, t, FontId::proportional(13.5), c_text());
+                        let (shown, cut) = fit(ui, t, &f, crect.width() - 6.0);
+                        p.text(pos, al, shown, f, c_text());
+                        if cut && resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|h| crect.contains(h)) {
+                            resp.clone().on_hover_text(t.as_str());
+                        }
                     }
                     Cell::C(t, c) => {
-                        p.text(pos, al, t, FontId::proportional(13.5), *c);
+                        let (shown, cut) = fit(ui, t, &f, crect.width() - 6.0);
+                        p.text(pos, al, shown, f, *c);
+                        if cut && resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|h| crect.contains(h)) {
+                            resp.clone().on_hover_text(t.as_str());
+                        }
                     }
                     Cell::Bar(f, c, t) => {
                         let bw = (crect.width() * 0.34).min(60.0);
@@ -142,7 +211,12 @@ fn table_body(
                         p.rect_filled(br, CornerRadius::same(99), c_card2());
                         let fr = Rect::from_min_size(br.min, vec2((bw * f.clamp(0.0, 1.0)).max(3.0), 8.0));
                         p.rect_filled(fr, CornerRadius::same(99), *c);
-                        p.text(pos2(br.right() + 8.0, crect.center().y), Align2::LEFT_CENTER, t, FontId::proportional(13.0), c_text());
+                        let tf = FontId::proportional(13.0);
+                        let (shown, cut) = fit(ui, t, &tf, (crect.right() - br.right() - 12.0).max(20.0));
+                        p.text(pos2(br.right() + 8.0, crect.center().y), Align2::LEFT_CENTER, shown, tf, c_text());
+                        if cut && resp.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|h| crect.contains(h)) {
+                            resp.clone().on_hover_text(t.as_str());
+                        }
                     }
                 }
                 x += w;

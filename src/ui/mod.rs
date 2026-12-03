@@ -133,6 +133,50 @@ pub fn memory_color(c: &Ctx) -> eframe::egui::Color32 {
     }
 }
 
+/// A "Show me" that goes to the thing itself: the target, and the sentence that says why it was picked (kept visible on the page that receives it)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Focus {
+    pub target: nemo_monitor_core::state::Target,
+    pub reason: String,
+}
+
+const FOCUS_ID: &str = "nemo_monitor_focus";
+
+pub fn focus(ctx: &eframe::egui::Context, target: nemo_monitor_core::state::Target, reason: impl Into<String>) {
+    ctx.data_mut(|d| d.insert_temp(eframe::egui::Id::new(FOCUS_ID), Some(Focus { target, reason: reason.into() })));
+}
+
+/// the pending request, without taking it (the app opens the right page; the page then takes it)
+pub fn peek_focus(ctx: &eframe::egui::Context) -> Option<Focus> {
+    ctx.data(|d| d.get_temp::<Option<Focus>>(eframe::egui::Id::new(FOCUS_ID)).flatten())
+}
+
+/// take the pending request when `want` says it is for this page
+pub fn take_focus(ctx: &eframe::egui::Context, want: impl Fn(&nemo_monitor_core::state::Target) -> bool) -> Option<Focus> {
+    ctx.data_mut(|d| {
+        let id = eframe::egui::Id::new(FOCUS_ID);
+        let f: Option<Focus> = d.get_temp::<Option<Focus>>(id).flatten();
+        match f {
+            Some(f) if want(&f.target) => {
+                d.insert_temp::<Option<Focus>>(id, None);
+                Some(f)
+            }
+            _ => None,
+        }
+    })
+}
+
+/// the "Show me" button of a finding: with a target it goes to that exact object, without one to the page
+pub fn show_me(ui: &mut eframe::egui::Ui, label: String, small: bool, tab: crate::state::Tab, target: Option<&nemo_monitor_core::state::Target>, why: &str, goto: &mut Goto) {
+    let r = if small { crate::widgets::small_btn(ui, label) } else { crate::widgets::btn(ui, label) };
+    if r.clicked() {
+        match target {
+            Some(t) => focus(ui.ctx(), t.clone(), why.to_string()),
+            None => *goto = Some(tab),
+        }
+    }
+}
+
 const SELECT_ID: &str = "nemo_monitor_select_app";
 
 /// ask the Processes page to select an application (by the name it groups under); `take_select` hands it over once

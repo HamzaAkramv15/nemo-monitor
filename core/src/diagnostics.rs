@@ -114,6 +114,8 @@ pub struct Check {
     /// (value, warn, bad) as fractions of full scale for the threshold bar.
     pub bar: Option<(f32, f32, f32)>,
     pub metric: Option<Metric>,
+    /// the exact thing the finding is about, when there is one
+    pub target: Option<crate::state::Target>,
 }
 
 impl Check {
@@ -135,6 +137,7 @@ impl Check {
             normal: String::new(),
             bar: None,
             metric: None,
+            target: None,
         }
     }
     fn ev(mut self, label: &str, value: String, limit: &str, source: &'static str) -> Check {
@@ -208,6 +211,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         .ev("CPU, peak", format!("{:.1}%", cpu_peak), "-", "sysinfo history")
         .ev("Logical cores", s.cores.len().to_string(), "-", "/proc/cpuinfo");
     c.offenders = offenders;
+    c.target = c.offenders.first().map(|(n, _)| crate::state::Target::App { name: n.clone() });
     c.measured = format!("{:.0}% (30 s avg)", cpu30);
     c.normal = format!("below {:.0}%", th.cpu_warn);
     c.bar = Some((cpu30 / 100.0, th.cpu_warn / 100.0, th.cpu_bad / 100.0));
@@ -268,6 +272,7 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
         .ev("Compressed swap (zram)", bytes(compressed), "-", "/sys/block/zram0/mm_stat")
         .ev("Installed RAM", bytes(s.mem_total), "-", "/proc/meminfo");
     c.offenders = offenders;
+    c.target = c.offenders.first().map(|(n, _)| crate::state::Target::App { name: n.clone() });
     c.measured = format!("{:.0}% used", mem_pct);
     c.normal = "over 15 % available".into();
     c.bar = Some((mem_pct / 100.0, 0.85, 0.96));
@@ -521,6 +526,12 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.measured = zombies.to_string();
     c.normal = "0".into();
     c.tab = if zombies > 0 { Some(Tab::Processes) } else { None };
+    // the first one, named by its number and its start time
+    c.target = s.procs.iter().find(|p| p.status.to_lowercase().contains("zombie")).map(|p| crate::state::Target::Process { pid: p.pid, start_time: p.start_time, name: p.name.clone() });
+    if let Some(p) = s.procs.iter().find(|p| p.status.to_lowercase().contains("zombie")) {
+        c.offenders = s.procs.iter().filter(|p| p.status.to_lowercase().contains("zombie")).take(4).map(|p| (p.name.clone(), format!("pid {}, parent {}", p.pid, p.ppid.map(|x| x.to_string()).unwrap_or_else(|| "?".into())))).collect();
+        let _ = p;
+    }
     out.push(c);
 
     // the apps and services the person (or an administrator) added: the system's own are not theirs to tidy
@@ -536,6 +547,23 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     c.normal = "under 20".into();
     c.steps = if sev == Sev::Good { vec![] } else { vec!["Open Startup & Services and switch off what you no longer use.".into()] };
     c.tab = Some(Tab::Startup);
+    out.push(c);
+
+    // services in the failed state: found by the monitor itself, so the Check-up is right on a desktop that has no Nemo checks of its own
+    let n_failed = slow.failed.len();
+    let sev = if n_failed == 0 { Sev::Good } else { Sev::Note };
+    let mut c = Check::new("services", Cat::System, sev, if n_failed == 0 { "No service has failed" } else { "Some services have failed" });
+    c.short = if n_failed == 0 { "All services are running as they should.".into() } else { format!("{n_failed} failed.") };
+    let names: Vec<String> = slow.failed.iter().take(3).map(|u| u.title.clone()).collect();
+    c.b = if n_failed == 0 { "No background service is in a failed state.".into() } else { format!("{} background service(s) stopped with an error: {}. They are not running now.", n_failed, names.join(", ")) };
+    c.i = format!("{n_failed} unit(s) in the failed state ({} of your own, {} of the computer's).", slow.failed.iter().filter(|u| u.user).count(), slow.failed.iter().filter(|u| !u.user).count());
+    c.a = format!("`systemctl --failed` and `systemctl --user --failed`: {n_failed} unit(s); each has Result= and ExecMainStatus= from `systemctl show`, and the journal has what it said when it failed (`journalctl -u UNIT`).");
+    c = c.ev("Failed services", n_failed.to_string(), "0", "systemctl --failed");
+    c.measured = n_failed.to_string();
+    c.normal = "0".into();
+    c.steps = if n_failed == 0 { vec![] } else { vec!["Open Startup & Services: the failed ones are listed first, with the reason and what the journal says.".into(), "Switch off a startup entry you no longer need, or fix what the message says.".into()] };
+    c.tab = if n_failed > 0 { Some(Tab::Startup) } else { None };
+    c.target = slow.failed.first().map(|u| crate::state::Target::Service { unit: u.unit.clone(), user: u.user });
     out.push(c);
 
     out

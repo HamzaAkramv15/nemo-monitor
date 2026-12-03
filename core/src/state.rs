@@ -4,6 +4,24 @@ use std::collections::VecDeque;
 
 use crate::data::Snapshot;
 
+/// A specific thing a finding is about, so "Show me" can go to *it* and not just to the page that lists such things. A process is named by its number AND the time it
+/// started (numbers are reused), a service by its unit, an application by its name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Process { pid: u32, start_time: u64, name: String },
+    Service { unit: String, user: bool },
+    App { name: String },
+}
+
+impl Target {
+    pub fn tab(&self) -> Tab {
+        match self {
+            Target::Process { .. } | Target::App { .. } => Tab::Processes,
+            Target::Service { .. } => Tab::Startup,
+        }
+    }
+}
+
 /// A page of the monitor. The sidebar shows seven sections; several of these pages are tabs inside one section (see `Section`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {

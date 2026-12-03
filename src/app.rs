@@ -505,6 +505,13 @@ impl eframe::App for App {
         if self.why.is_none() && self.seen_seq == 4 && std::env::var("NEMO_MONITOR_WHY").is_ok() {
             ui::request(ctx, ui::Req::Why);
         }
+        // a "Show me" with a target: open the page that holds the thing (the page then picks it out)
+        if let Some(f) = ui::peek_focus(ctx) {
+            let t = f.target.tab();
+            if self.tab != t {
+                self.open(t);
+            }
+        }
         self.handle_requests(ctx);
         self.titlebar(ctx);
         self.sidebar(ctx);

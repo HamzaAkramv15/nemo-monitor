@@ -108,6 +108,18 @@ macro_rules! role {
 }
 role!(c_card => card, c_inset => inset, c_raised => raised, c_border => border, c_btn => btn, c_btn_hover => btn_hover,
       c_btn_border => btn_border, c_text => text, c_dim => dim, c_faint => faint, c_accent => accent, c_good => good, c_warn => warn, c_bad => bad, c_info => info, c_violet => violet, c_on_accent => on_accent, c_shade => shade);
+/// alternate and hovered rows of a table: a step away from the card colour in the direction of the text (lighter on dark, a touch darker on light), never a different surface
+pub fn c_row_alt() -> Color32 {
+    let (c, t) = (c_card(), c_text());
+    mix_c(c, t, if light() { 0.05 } else { 0.045 })
+}
+pub fn c_row_hover() -> Color32 {
+    mix_c(c_card(), c_accent(), if light() { 0.14 } else { 0.18 })
+}
+fn mix_c(a: Color32, b: Color32, k: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
 pub fn c_card2() -> Color32 {
     c_raised()
 }

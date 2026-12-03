@@ -253,6 +253,8 @@ pub struct Slow {
     pub drives: Vec<DriveHealth>,
     pub conns: Vec<Conn>,
     pub startup: Vec<StartupItem>,
+    /// services in the failed state (the user's manager and the system's)
+    pub failed: Vec<crate::linux::FailedUnit>,
     pub hardware: Hardware,
     pub ps: std::collections::HashMap<u32, PsInfo>,
     pub ready: bool,
@@ -568,12 +570,12 @@ fn slow_loop(shared: SharedRef, ctx: Repaint) {
         let (bat_now, on_ac) = read_battery_now();
         let (old_hw, old_drives, old_bat_health, old_startup) = {
             let g = shared.lock().unwrap();
-            (g.slow.hardware.clone(), g.slow.drives.clone(), g.slow.battery.clone(), g.slow.startup.clone())
+            (g.slow.hardware.clone(), g.slow.drives.clone(), g.slow.battery.clone(), (g.slow.startup.clone(), g.slow.failed.clone()))
         };
         // Expensive things on the first round and then rarely.
         let hardware = if n % 50 == 0 { read_hardware() } else { old_hw };
         let drives = if n % 10 == 0 { read_drives() } else { old_drives };
-        let startup = if n % 5 == 0 { read_startup() } else { old_startup };
+        let (startup, failed) = if n % 5 == 0 { (read_startup(), if cfg!(target_os = "linux") { crate::linux::failed_units() } else { vec![] }) } else { old_startup };
         let mut bat = bat_now;
         if let Some(b) = bat.as_mut() {
             b.on_ac = on_ac;
@@ -594,6 +596,7 @@ fn slow_loop(shared: SharedRef, ctx: Repaint) {
             g.slow.hardware = hardware;
             g.slow.drives = drives;
             g.slow.startup = startup;
+            g.slow.failed = failed;
             g.slow.battery = bat;
             g.slow.ready = true;
             g.slow_seq += 1;

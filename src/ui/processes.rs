@@ -38,6 +38,8 @@ enum SortKey {
     User,
     Count,
     Kind,
+    App,
+    Started,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -51,9 +53,15 @@ pub struct ProcState {
     sort: SortKey,
     desc: bool,
     grouped: Option<bool>,
-    only_mine: bool,
     /// which class of process is listed (None: all)
     kind: Option<KindFilter>,
+    /// whose processes: everyone's, the ones the person started, or the ones the system started
+    owner: Owner,
+    /// the columns the person chose for the process table (None: the level's own set)
+    cols: Option<Vec<String>>,
+    /// why the selected process was picked ("Show me" from a finding), and the notice when the one asked for is gone
+    why: Option<(String, u32, u64)>,
+    notice: Option<String>,
     /// the package that owns the selected program, asked of the package manager once per program: (exe, answer)
     pkg: std::sync::Arc<std::sync::Mutex<Option<(String, Option<String>)>>>,
     sel: Option<Sel>,
@@ -76,8 +84,11 @@ impl Default for ProcState {
             sort: SortKey::Cpu,
             desc: true,
             grouped: None,
-            only_mine: false,
             kind: None,
+            owner: Owner::All,
+            cols: load_cols(),
+            why: None,
+            notice: None,
             pkg: Default::default(),
             sel: None,
             confirm: None,
@@ -89,6 +100,49 @@ impl Default for ProcState {
             h_mem: VecDeque::new(),
             h_rd: VecDeque::new(),
             h_wr: VecDeque::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Owner {
+    All,
+    Mine,
+    System,
+}
+
+fn cols_file() -> std::path::PathBuf {
+    nemo_monitor_core::prefs::path().with_file_name("processes.json")
+}
+
+fn load_cols() -> Option<Vec<String>> {
+    let t = std::fs::read_to_string(cols_file()).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&t).ok()?;
+    let a: Vec<String> = v.get("columns")?.as_array()?.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).filter(|id| ALL_COLS.iter().any(|c| c.id == id)).collect();
+    if a.is_empty() { None } else { Some(a) }
+}
+
+fn save_cols(c: &Option<Vec<String>>) {
+    let f = cols_file();
+    match c {
+        Some(v) => {
+            if let Some(d) = f.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let _ = std::fs::write(f, serde_json::json!({ "columns": v }).to_string());
+        }
+        None => {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+impl ProcState {
+    /// the individual table's columns: the person's choice, or the level's default
+    fn columns(&self, level: Level) -> Vec<&'static str> {
+        match &self.cols {
+            Some(v) => ALL_COLS.iter().filter(|c| v.iter().any(|x| x == c.id)).map(|c| c.id).collect(),
+            None => default_cols(level),
         }
     }
 }
@@ -193,14 +247,52 @@ fn push(q: &mut VecDeque<f32>, v: f32) {
 
 pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
     let level = c.level;
-    // another page asked to look at one application or process ("Who is working hardest?" on the Overview, a finding)
+    // another page asked for one application or one process ("Show me" on a finding, a name on the Overview)
     if let Some(app) = super::take_select(ui.ctx()) {
         st.kind = None;
         st.search.clear();
+        st.owner = Owner::All;
         if st.grouped.unwrap_or(level == Level::Beginner) {
             st.sel = Some(Sel::App(app));
         } else if let Some(p) = c.snap.procs.iter().filter(|p| p.app == app).max_by_key(|p| p.mem) {
             st.sel = Some(Sel::Pid(p.pid));
+        }
+    }
+    if let Some(f) = super::take_focus(ui.ctx(), |t| matches!(t, nemo_monitor_core::state::Target::Process { .. } | nemo_monitor_core::state::Target::App { .. })) {
+        st.notice = None;
+        st.why = None;
+        match f.target {
+            nemo_monitor_core::state::Target::Process { pid, start_time, name } => {
+                // the process is identified by its number AND the time it started: a number alone may now belong to another program
+                match c.snap.procs.iter().find(|p| p.pid == pid) {
+                    Some(p) if start_time == 0 || p.start_time == start_time => {
+                        // nothing may hide it: no search, no class or owner filter, and the process view (where every process has its own row)
+                        st.search.clear();
+                        st.kind = None;
+                        st.owner = Owner::All;
+                        st.grouped = Some(false);
+                        st.sel = Some(Sel::Pid(pid));
+                        st.tab = 0;
+                        crate::table::scroll_to_row(pid as u64);
+                        st.why = Some((f.reason, pid, p.start_time));
+                    }
+                    Some(_) => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended, and its number now belongs to a different program, which is not selected.", &[&name, &pid.to_string()])),
+                    None => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended.", &[&name, &pid.to_string()])),
+                }
+            }
+            nemo_monitor_core::state::Target::App { name } => {
+                st.search.clear();
+                st.kind = None;
+                st.owner = Owner::All;
+                if st.grouped.unwrap_or(level == Level::Beginner) {
+                    st.sel = Some(Sel::App(name.clone()));
+                } else if let Some(p) = c.snap.procs.iter().filter(|p| p.app == name).max_by_key(|p| p.mem) {
+                    st.sel = Some(Sel::Pid(p.pid));
+                    crate::table::scroll_to_row(p.pid as u64);
+                }
+                st.why = Some((f.reason, 0, 0));
+            }
+            _ => {}
         }
     }
     let ncores = c.snap.cores.len().max(1) as f32;
@@ -228,7 +320,46 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
             };
             st.grouped = Some(!grouped);
         }
-        ui.checkbox(&mut st.only_mine, crate::i18n::tr("Only my own"));
+        // whose processes: one small drop-down instead of permanent buttons
+        egui::ComboBox::from_id_salt("proc_owner")
+            .selected_text(crate::i18n::tr(match st.owner { Owner::All => "Started by: anyone", Owner::Mine => "Started by: me", Owner::System => "Started by: the system" }))
+            .show_ui(ui, |ui| {
+                for (o, label) in [(Owner::All, "Anyone"), (Owner::Mine, "Me"), (Owner::System, "The system (other accounts)")] {
+                    if ui.selectable_label(st.owner == o, crate::i18n::tr(label)).clicked() {
+                        st.owner = o;
+                        st.sel = None;
+                    }
+                }
+            });
+        // which columns the table shows (the application view has its own, fixed set)
+        if !grouped {
+            ui.menu_button(crate::i18n::tr("Columns"), |ui| {
+                let cur = st.columns(level);
+                let mut next: Vec<String> = cur.iter().map(|x| x.to_string()).collect();
+                let mut changed = false;
+                for c in ALL_COLS.iter().filter(|c| c.id != "name") {
+                    let mut on = next.iter().any(|x| x == c.id);
+                    if ui.checkbox(&mut on, crate::i18n::tr(c.title)).changed() {
+                        changed = true;
+                        if on {
+                            next.push(c.id.to_string());
+                        } else {
+                            next.retain(|x| x != c.id);
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button(crate::i18n::tr("Reset to the usual columns")).clicked() {
+                    st.cols = None;
+                    save_cols(&st.cols);
+                    ui.close_menu();
+                } else if changed {
+                    next.push("name".into());
+                    st.cols = Some(next);
+                    save_cols(&st.cols);
+                }
+            });
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             dim(ui, crate::i18n::trf("{} processes", &[&c.snap.procs.len().to_string()]));
         });
@@ -238,10 +369,27 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
             ui.label(RichText::new(m).color(if *ok { c_good() } else { c_bad() }));
         }
     }
+    // why this row is selected, or that the one asked for is gone
+    if let Some(n) = st.notice.clone() {
+        inset(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(n).color(c_warn())).wrap());
+            if small_btn(ui, "Dismiss").clicked() {
+                st.notice = None;
+            }
+        });
+    }
+    if let Some((why, pid, _)) = st.why.clone() {
+        let alive = pid == 0 || c.snap.procs.iter().any(|p| p.pid == pid);
+        inset(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::Label::new(RichText::new(if alive { crate::i18n::trf("Selected because of: {}", &[&why]) } else { crate::i18n::trf("It was selected because of: {} — and it has ended since.", &[&why]) }).color(c_info())).wrap());
+                if small_btn(ui, "Dismiss").clicked() {
+                    st.why = None;
+                }
+            });
+        });
+    }
     ui.add_space(S1);
-    // the class chips are drawn after the counts are known (below), here only their place
-    let chips_slot = ui.available_rect_before_wrap().min;
-    let _ = chips_slot;
 
     // ---------------------------------------------------------- filter & group
     let q = st.search.to_lowercase();
@@ -249,7 +397,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         .snap
         .procs
         .iter()
-        .filter(|p| !st.only_mine || p.user == me)
+        .filter(|p| match st.owner { Owner::All => true, Owner::Mine => p.user == me, Owner::System => p.user != me })
         .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.app.to_lowercase().contains(&q) || p.pid.to_string() == q || p.user.to_lowercase().contains(&q))
         .collect();
     // how many of each class there are (before the class filter, so the chips show what is there to choose from)
@@ -375,6 +523,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
             ui,
             420.0,
             300.0,
+            st.sel.is_some(),
             |ui, _w, h| {
                 let out = table::table(ui, &cols, &rows, selected, (sort_col, desc), (h - 34.0).max(240.0));
                 out_sort = out.sort_col;
@@ -393,6 +542,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
 }
 
 fn select(st: &mut ProcState, id: u64, groups: &[Group], grouped: bool) {
+    st.why = None;
     st.sel = if grouped { groups.iter().find(|g| hash_str(&g.app) == id).map(|g| Sel::App(g.app.clone())) } else { Some(Sel::Pid(id as u32)) };
 }
 
@@ -410,7 +560,7 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
             let (x, y) = (&groups[a], &groups[b]);
             let o = match key {
                 SortKey::Name | SortKey::User => x.app.to_lowercase().cmp(&y.app.to_lowercase()),
-                SortKey::Kind => x.class.kind.label().cmp(y.class.kind.label()).then(x.app.to_lowercase().cmp(&y.app.to_lowercase())),
+                SortKey::Kind => kind_rank(x.class.kind).cmp(&kind_rank(y.class.kind)).then(x.app.to_lowercase().cmp(&y.app.to_lowercase())),
                 SortKey::Mem | SortKey::Virt => x.mem.cmp(&y.mem),
                 SortKey::Disk | SortKey::Read | SortKey::Write => (x.read + x.write).cmp(&(y.read + y.write)),
                 SortKey::Count | SortKey::Pid | SortKey::Ppid | SortKey::Threads => x.count.cmp(&y.count),
@@ -468,13 +618,15 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
         let (x, y) = (procs[a], procs[b]);
         let o = match key {
             SortKey::Name => x.name.to_lowercase().cmp(&y.name.to_lowercase()),
-            SortKey::Kind => kind_of_proc(x).label().cmp(kind_of_proc(y).label()).then(x.name.to_lowercase().cmp(&y.name.to_lowercase())),
+            SortKey::App => x.app.to_lowercase().cmp(&y.app.to_lowercase()).then(x.name.to_lowercase().cmp(&y.name.to_lowercase())),
+            SortKey::Kind => kind_rank(kind_of_proc(x)).cmp(&kind_rank(kind_of_proc(y))).then(x.name.to_lowercase().cmp(&y.name.to_lowercase())),
             SortKey::Pid | SortKey::Count => x.pid.cmp(&y.pid),
             SortKey::Ppid => x.ppid.cmp(&y.ppid),
             SortKey::Threads => x.threads.cmp(&y.threads),
             SortKey::Nice => x.nice.cmp(&y.nice),
             SortKey::State => x.status.cmp(&y.status),
             SortKey::CpuTime => x.cpu_time_s.cmp(&y.cpu_time_s),
+            SortKey::Started => x.start_time.cmp(&y.start_time),
             SortKey::Mem => x.mem.cmp(&y.mem),
             SortKey::Virt => x.virt.cmp(&y.virt),
             SortKey::Read => x.read_bps.cmp(&y.read_bps),
@@ -485,66 +637,93 @@ fn build_table(c: &Ctx, st: &ProcState, procs: &[&ProcInfo], groups: &[Group], g
         };
         if desc { o.reverse() } else { o }
     });
-    let (cols, keys): (Vec<Col>, Vec<Option<SortKey>>) = match level {
-        Level::Advanced => (
-            vec![
-                col("Name", 0.0, false, "Executable name."),
-                col("Kind", 110.0, false, "App, part of the system, background service, app helper, command line or unknown. A ? means it is inferred, not confirmed."),
-                col("PID", 58.0, true, "Process ID."),
-                col("PPID", 58.0, true, "Parent process ID."),
-                col("Thr", 42.0, true, "Thread count (ps -M)."),
-                col("Nice", 42.0, true, "Scheduling niceness (-20 high priority .. 20 low)."),
-                col("State", 56.0, false, "R run, S sleep, I idle, Z zombie."),
-                col("CPU %", 66.0, true, "Percent of ONE core; 400% = four cores busy."),
-                col("CPU time", 78.0, true, "Total CPU time consumed since start."),
-                col("RSS", 74.0, true, "Resident set size: physical memory held now."),
-                col("Virtual", 78.0, true, "Reserved virtual address space (mostly not real memory)."),
-                col("Read/s", 74.0, true, "Disk bytes read per second."),
-                col("Write/s", 74.0, true, "Disk bytes written per second."),
-                col("User", 84.0, false, "Owner account."),
-            ],
-            vec![Some(SortKey::Name), Some(SortKey::Kind), Some(SortKey::Pid), Some(SortKey::Ppid), Some(SortKey::Threads), Some(SortKey::Nice), Some(SortKey::State), Some(SortKey::Cpu), Some(SortKey::CpuTime), Some(SortKey::Mem), Some(SortKey::Virt), Some(SortKey::Read), Some(SortKey::Write), Some(SortKey::User)],
-        ),
-        _ => (
-            vec![col("Name", 0.0, false, "Program name."), col("Kind", 110.0, false, "App, part of the system, background service, app helper, command line or unknown."), col("PID", 62.0, true, "Process ID."), col("CPU %", 118.0, false, "Processor use. 100% = one full core."), col("Memory", 122.0, false, "Real memory (RAM) it is using."), col("Disk R / W", 128.0, true, "Reading from / writing to the drive, per second."), col("User", 78.0, false, "Owner; 'root' means the system.")],
-            vec![Some(SortKey::Name), Some(SortKey::Kind), Some(SortKey::Pid), Some(SortKey::Cpu), Some(SortKey::Mem), Some(SortKey::Disk), Some(SortKey::User)],
-        ),
-    };
+    // the columns the person chose, in the table's own order (or the level's default set)
+    let chosen = st.columns(level);
+    let specs: Vec<&ColSpec> = ALL_COLS.iter().filter(|c| c.id == "name" || chosen.contains(&c.id)).collect();
+    let cols: Vec<Col> = specs.iter().map(|c| col(c.title, c.width, c.right, c.help)).collect();
+    let keys: Vec<Option<SortKey>> = specs.iter().map(|c| c.key).collect();
     let rows = ord
         .iter()
         .map(|&i| {
             let p = procs[i];
-            let cells = match level {
-                Level::Advanced => vec![
-                    Cell::T(p.name.clone()),
-                    { let cl = classify::classify_cached(p); Cell::C(kind_cell(&cl), kind_color(cl.kind)) },
-                    Cell::T(p.pid.to_string()),
-                    Cell::C(p.ppid.map(|x| x.to_string()).unwrap_or("-".into()), c_dim()),
-                    Cell::T(if p.threads > 0 { p.threads.to_string() } else { "-".into() }),
-                    Cell::T(p.nice.to_string()),
-                    Cell::C(p.status.clone(), c_dim()),
-                    Cell::C(format!("{:.1}", p.cpu), load_color(p.cpu / ncores, 25.0, 60.0)),
-                    Cell::T(level::duration(p.cpu_time_s)),
-                    Cell::T(level::bytes(p.mem)),
-                    Cell::C(level::bytes(p.virt), c_dim()),
-                    Cell::T(level::bytes(p.read_bps)),
-                    Cell::T(level::bytes(p.write_bps)),
-                    Cell::C(p.user.clone(), c_dim()),
-                ],
-                _ => vec![
-                    Cell::T(p.name.clone()),
-                    { let cl = classify::classify_cached(p); Cell::C(kind_cell(&cl), kind_color(cl.kind)) },
-                    Cell::T(p.pid.to_string()),
-                    Cell::Bar((p.cpu / ncores / 50.0).min(1.0), load_color(p.cpu / ncores, 25.0, 60.0), format!("{:.1}", p.cpu)),
-                    Cell::Bar((p.mem as f32 / mem_total * 4.0).min(1.0), c_accent(), level::bytes(p.mem)),
-                    Cell::T(format!("{} / {}", level::bytes(p.read_bps), level::bytes(p.write_bps))),
-                    Cell::C(p.user.clone(), c_dim()),
-                ],
-            };
+            let cl = classify::classify_cached(p);
+            let cells = specs
+                .iter()
+                .map(|c| match c.id {
+                    "name" => Cell::T(p.name.clone()),
+                    "kind" => Cell::C(kind_cell(&cl), kind_color(cl.kind)),
+                    "app" => Cell::C(p.app.clone(), c_dim()),
+                    "pid" => Cell::T(p.pid.to_string()),
+                    "ppid" => Cell::C(p.ppid.map(|x| x.to_string()).unwrap_or("-".into()), c_dim()),
+                    "threads" => Cell::T(if p.threads > 0 { p.threads.to_string() } else { "-".into() }),
+                    "nice" => Cell::T(p.nice.to_string()),
+                    "state" => Cell::C(p.status.clone(), c_dim()),
+                    "cpu" => Cell::Bar((p.cpu / ncores / 50.0).min(1.0), load_color(p.cpu / ncores, 25.0, 60.0), format!("{:.1}", p.cpu)),
+                    "cputime" => Cell::T(level::duration(p.cpu_time_s)),
+                    "mem" => Cell::Bar((p.mem as f32 / mem_total * 4.0).min(1.0), c_accent(), level::bytes(p.mem)),
+                    "virt" => Cell::C(level::bytes(p.virt), c_dim()),
+                    "disk" => Cell::T(format!("{} / {}", level::bytes(p.read_bps), level::bytes(p.write_bps))),
+                    "read" => Cell::T(level::bytes(p.read_bps)),
+                    "write" => Cell::T(level::bytes(p.write_bps)),
+                    "started" => Cell::C(level::duration(p.run_secs), c_dim()),
+                    "user" => Cell::C(p.user.clone(), c_dim()),
+                    _ => Cell::T(String::new()),
+                })
+                .collect();
             Row { check: None, id: p.pid as u64, cells }
         })
         .collect();
     (cols, keys, rows)
+}
+
+/// one column the individual-process table can show
+struct ColSpec {
+    id: &'static str,
+    title: &'static str,
+    width: f32,
+    right: bool,
+    help: &'static str,
+    key: Option<SortKey>,
+}
+
+const ALL_COLS: &[ColSpec] = &[
+    ColSpec { id: "name", title: "Name", width: 0.0, right: false, help: "The program's name.", key: Some(SortKey::Name) },
+    ColSpec { id: "kind", title: "Kind", width: 92.0, right: false, help: "App, System, Service, Helper, Command or Unknown. A ? marks a class that is inferred, not confirmed.", key: Some(SortKey::Kind) },
+    ColSpec { id: "app", title: "Application", width: 150.0, right: false, help: "The application it belongs to, as its launcher names it.", key: Some(SortKey::App) },
+    ColSpec { id: "pid", title: "PID", width: 62.0, right: true, help: "Process ID.", key: Some(SortKey::Pid) },
+    ColSpec { id: "ppid", title: "PPID", width: 62.0, right: true, help: "Parent process ID: who started it.", key: Some(SortKey::Ppid) },
+    ColSpec { id: "user", title: "User", width: 84.0, right: false, help: "Owner account; 'root' means the system.", key: Some(SortKey::User) },
+    ColSpec { id: "cpu", title: "CPU %", width: 118.0, right: false, help: "Processor use. 100% = one full core.", key: Some(SortKey::Cpu) },
+    ColSpec { id: "mem", title: "Memory", width: 122.0, right: false, help: "Resident memory: what it holds in RAM now.", key: Some(SortKey::Mem) },
+    ColSpec { id: "disk", title: "Disk R / W", width: 128.0, right: true, help: "Reading from / writing to the drive, per second.", key: Some(SortKey::Disk) },
+    ColSpec { id: "threads", title: "Threads", width: 62.0, right: true, help: "How many threads it runs.", key: Some(SortKey::Threads) },
+    ColSpec { id: "nice", title: "Nice", width: 48.0, right: true, help: "Scheduling niceness (-20 high priority .. 19 low).", key: Some(SortKey::Nice) },
+    ColSpec { id: "state", title: "State", width: 70.0, right: false, help: "Running, sleeping, stopped or zombie.", key: Some(SortKey::State) },
+    ColSpec { id: "cputime", title: "CPU time", width: 82.0, right: true, help: "Total processor time since it started.", key: Some(SortKey::CpuTime) },
+    ColSpec { id: "virt", title: "Virtual", width: 82.0, right: true, help: "Reserved address space (mostly not real memory).", key: Some(SortKey::Virt) },
+    ColSpec { id: "read", title: "Read/s", width: 78.0, right: true, help: "Bytes read per second.", key: Some(SortKey::Read) },
+    ColSpec { id: "write", title: "Write/s", width: 78.0, right: true, help: "Bytes written per second.", key: Some(SortKey::Write) },
+    ColSpec { id: "started", title: "Running for", width: 90.0, right: true, help: "How long it has been running.", key: Some(SortKey::Started) },
+];
+
+/// the columns shown when the person has not chosen: a few at Beginner and Technical, the full set at Advanced
+fn default_cols(level: Level) -> Vec<&'static str> {
+    match level {
+        Level::Advanced => vec!["name", "kind", "app", "pid", "ppid", "threads", "nice", "state", "cpu", "cputime", "mem", "virt", "read", "write", "user"],
+        _ => vec!["name", "kind", "pid", "cpu", "mem", "disk", "user"],
+    }
+}
+
+/// the order in a sorted-by-class table: applications first, the unknown last
+fn kind_rank(k: Kind) -> u8 {
+    match k {
+        Kind::App => 0,
+        Kind::Terminal => 1,
+        Kind::Helper => 2,
+        Kind::Background => 3,
+        Kind::System => 4,
+        Kind::Unknown => 5,
+    }
 }
 
 // ---------------------------------------------------------------- selection data
@@ -594,7 +773,7 @@ fn safety_advice(level: Level, s: Safety) -> &'static str {
 
 /// the class as a table cell: the label, and a ? when it is only inferred, "?" alone when nothing is known
 fn kind_cell(c: &Class) -> String {
-    let l = crate::i18n::tr(c.kind.label());
+    let l = crate::i18n::tr(c.kind.short());
     match c.confidence {
         Confidence::Confirmed => l.to_string(),
         Confidence::Inferred => format!("{l} ?"),

@@ -187,6 +187,7 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut StartState) {
         ui,
         380.0,
         300.0,
+        sel0.is_some(),
         |ui, _w, h| {
             let out = table::table(ui, &cols, &rows, sel0, (sort, desc), (h - 36.0).max(220.0));
             sort_col = out.sort_col;
