@@ -337,8 +337,17 @@ pub fn collector_installed() -> bool {
 }
 
 /// Installs a per-user LaunchAgent that runs `Nemo Monitor --collect` at login. Opt-in only.
+/// the path of this program as it should be written into a service file. When the program was replaced while running (an update),
+/// Linux reports the old path with " (deleted)" at the end: a service pointing there can never start.
+pub fn real_exe(exe: std::path::PathBuf) -> std::path::PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(s) => std::path::PathBuf::from(s),
+        None => exe,
+    }
+}
+
 pub fn install_collector() -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = real_exe(std::env::current_exe().map_err(|e| e.to_string())?);
     if cfg!(target_os = "linux") {
         let path = unit_path();
         if let Some(parent) = path.parent() {
@@ -418,5 +427,15 @@ mod sample_tests {
         assert_eq!((back.psi, back.swap_out), (25.0, 0.0));
         let full = Sample { mem: 96.0, ..s };
         assert!(full.short_of_memory(), "almost nothing left, pressure unknown");
+    }
+}
+
+#[cfg(test)]
+mod exe_tests {
+    #[test]
+    fn a_replaced_program_is_not_written_into_the_service_as_deleted() {
+        let p = |s: &str| super::real_exe(std::path::PathBuf::from(s));
+        assert_eq!(p("/home/x/.local/bin/nemo-monitor (deleted)"), std::path::PathBuf::from("/home/x/.local/bin/nemo-monitor"));
+        assert_eq!(p("/home/x/.local/bin/nemo-monitor"), std::path::PathBuf::from("/home/x/.local/bin/nemo-monitor"));
     }
 }
