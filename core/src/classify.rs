@@ -150,18 +150,27 @@ pub fn parse_cgroup(text: &str) -> Cg {
 
 // ------------------------------------------------------------------ origin
 
+/// the command line: what the collector read, or (Wine pads its argument area with zeros, which makes the collector give up) the raw file
+fn cmdline_of(p: &ProcInfo) -> String {
+    if !p.cmd.trim().is_empty() {
+        return p.cmd.clone();
+    }
+    std::fs::read(format!("/proc/{}/cmdline", p.pid)).map(|b| b.split(|c| *c == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+}
+
 /// a program running through Wine or Proton: its program file is Wine's loader, or its command line starts with a Windows path (`C:\\…`, `Z:\\…`)
 pub fn is_wine(p: &ProcInfo) -> bool {
     let b = p.exe.rsplit('/').next().unwrap_or("");
     let loader = b.starts_with("wine") && (b.ends_with("preloader") || b == "wine" || b == "wine64" || b == "wineserver");
-    let first = p.cmd.split_whitespace().next().unwrap_or("");
+    let cmd = cmdline_of(p);
+    let first = cmd.split_whitespace().next().unwrap_or("");
     let windows_path = first.len() > 2 && first.as_bytes()[1] == b':' && first.as_bytes()[0].is_ascii_alphabetic() && first.contains('\\');
     loader || windows_path
 }
 
 /// a Windows system component running inside Wine (`C:\windows\system32\svchost.exe`): part of Wine, not a program the person started
 pub fn is_wine_component(p: &ProcInfo) -> bool {
-    p.cmd.to_lowercase().contains("\\windows\\") || p.exe.ends_with("wineserver")
+    cmdline_of(p).to_lowercase().contains("\\windows\\") || p.exe.ends_with("wineserver")
 }
 
 pub fn origin_of(exe: &str, cg: &Cg) -> Origin {

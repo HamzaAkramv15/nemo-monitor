@@ -111,6 +111,9 @@ pub fn unescape_unit(s: &str) -> String {
     out
 }
 
+/// programs that are run *through*: a launcher whose command is one of these identifies nothing by it
+const GENERIC: &[&str] = &["sh", "bash", "dash", "zsh", "fish", "env", "python", "python3", "perl", "ruby", "node", "java", "flatpak", "snap", "xdg-open", "gtk-launch", "systemd-run", "gio", "dbus-send", "pkexec", "sudo"];
+
 fn base(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
@@ -124,6 +127,11 @@ impl Index {
         for e in entries {
             let id = e.id.to_lowercase();
             if let Some(p) = exec_program(&e.exec) {
+                // a launcher that starts an interpreter or a wrapper says nothing about the program that is run through it
+                if GENERIC.contains(&base(&p)) {
+                    ix.by_id.entry(id).or_insert(e);
+                    continue;
+                }
                 if p.starts_with('/') {
                     ix.by_path.entry(p.clone()).or_insert_with(|| id.clone());
                 }
@@ -218,7 +226,12 @@ pub fn resolve(p: &ProcInfo, cg_app: Option<(String, bool, bool)>, ix: &Index, p
     let entry_identity = |e: &Entry, source: Source| Identity { id: e.id.to_lowercase(), name: e.name.clone(), source, entry: Some(e.clone()) };
     if let Some((id, flatpak, snap)) = &cg_app {
         if let Some(e) = ix.by_id(id) {
-            return entry_identity(e, if *flatpak || *snap { Source::Package } else { Source::LauncherId });
+            // a sandbox's group is the application's; a plain launcher's group also holds whatever the application started (a game's installer, a command run in a
+            // terminal), so there the group only counts for the application's own program
+            let own_program = exec_program(&e.exec).is_some_and(|x| base(&x) == base(&p.exe) && !GENERIC.contains(&base(&x)));
+            if *flatpak || *snap || own_program {
+                return entry_identity(e, if *flatpak || *snap { Source::Package } else { Source::LauncherId });
+            }
         }
         if *flatpak || *snap {
             // a sandboxed application with no exported launcher: its id is still its identity
@@ -318,6 +331,15 @@ mod tests {
         assert_eq!((b.name.as_str(), b.id.as_str()), ("Thing", "org.example.thing"));
         let c = resolve(&p(7, 1, "code", "/usr/share/code/code"), None, &ix, None);
         assert_eq!(c.name, "Visual Studio Code");
+    }
+
+    #[test]
+    fn what_an_application_started_is_not_part_of_it() {
+        let ix = Index::build(vec![entry("nemo-files", "Files", "nemo-files %U")]);
+        let files = resolve(&p(1, 0, "nemo-files", "/home/h/.local/bin/nemo-files"), Some(("nemo-files".into(), false, false)), &ix, None);
+        assert_eq!(files.name, "Files");
+        let installer = resolve(&p(2, 1, "Setup.tmp", "/home/h/runners/wine-preloader"), Some(("nemo-files".into(), false, false)), &ix, Some((&p(1, 0, "nemo-files", "/home/h/.local/bin/nemo-files"), &files)));
+        assert_eq!((installer.name.as_str(), installer.source), ("Setup.tmp", Source::Program), "it lives in the application's control group but is its own program");
     }
 
     #[test]
