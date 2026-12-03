@@ -213,17 +213,7 @@ fn hash_str(s: &str) -> u64 {
 }
 
 fn cpu_word(share: f32) -> (&'static str, Color32) {
-    if share < 0.5 {
-        ("resting", c_good())
-    } else if share < 1.0 {
-        ("very light", c_good())
-    } else if share < 8.0 {
-        ("light", c_good())
-    } else if share < 30.0 {
-        ("moderate", c_warn())
-    } else {
-        ("heavy", c_bad())
-    }
+    super::load_word(share)
 }
 
 fn mem_word(frac: f32) -> (&'static str, Color32) {

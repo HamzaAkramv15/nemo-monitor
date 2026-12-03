@@ -225,7 +225,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
         });
     };
     columns(ui, 2, |cols| {
-        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), words(cpu / 100.0, "Calm", "Busy", "Maxed"), crate::i18n::trf("Your computer's brain is {}.", &[crate::i18n::tr(words(cpu / 100.0, "mostly resting", "working steadily", "working very hard"))]), Tab::Performance, "slow", goto);
+        tile(&mut cols[0], Icon::Cpu, "Speed", cpu / 100.0, load_color(cpu, 60.0, 85.0), super::load_word_cap(cpu), crate::i18n::trf("The processor is {}: it is using {} of its power.", &[crate::i18n::tr(super::load_word(cpu).0), &format!("{:.0}%", cpu)]), Tab::Performance, "slow", goto);
         tile(&mut cols[1], Icon::Memory, "Memory", mp / 100.0, super::memory_color(c), if super::memory_verdict(c).sev >= nemo_monitor_core::diagnostics::Sev::Warn { "Short" } else if mp >= 70.0 { "Filling" } else { "Roomy" }, crate::i18n::trf("{} of {} is in use. Memory the system keeps to work faster does not count as used.", &[&words_bytes(s.mem_used), &words_bytes(s.mem_total)]), Tab::Memory, "memory", goto);
     });
     ui.add_space(S2);
@@ -243,7 +243,7 @@ fn beginner(ui: &mut Ui, c: &Ctx, goto: &mut Goto) {
             let n = s.cores.len().max(1) as f64;
             for (name, v, _) in top(c, 3, |p| p.cpu as f64) {
                 ui.horizontal(|ui| {
-                    let val = if v / n < 1.0 { "barely working".to_string() } else { format!("{:.0}% of the computer", v / n) };
+                    let val = { let w = super::load_word((v / n) as f32).0; if v / n < 1.0 { crate::i18n::tr(w).to_string() } else { format!("{} · {:.0}%", crate::i18n::tr(w), v / n) } };
                     // the value keeps its room on the right, the name takes what is left and is cut with … instead of running over it
                     let right = ui.painter().layout_no_wrap(val.clone(), egui::FontId::proportional(13.0), c_text()).size().x + 8.0;
                     let room = (ui.available_width() - right).max(40.0);

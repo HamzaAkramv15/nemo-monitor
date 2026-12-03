@@ -4,7 +4,7 @@
 //! internet, crash and kernel-panic reports explained in plain language, and the cause of
 //! the last restart.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText, Ui};

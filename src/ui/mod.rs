@@ -140,6 +140,30 @@ pub struct Focus {
     pub reason: String,
 }
 
+/// ONE vocabulary for how much of the computer something uses, everywhere (Overview, Processes, Performance): resting, light, moderate, heavy. `pct` is the share of the
+/// whole computer's processing power, 0 to 100.
+pub fn load_word(pct: f32) -> (&'static str, eframe::egui::Color32) {
+    if pct < 2.0 {
+        ("resting", crate::theme::c_good())
+    } else if pct < 10.0 {
+        ("light", crate::theme::c_good())
+    } else if pct < 40.0 {
+        ("moderate", crate::theme::c_warn())
+    } else {
+        ("heavy", crate::theme::c_bad())
+    }
+}
+
+/// the same four words, capitalised, for a tile's headline
+pub fn load_word_cap(pct: f32) -> &'static str {
+    match load_word(pct).0 {
+        "resting" => "Resting",
+        "light" => "Light",
+        "moderate" => "Moderate",
+        _ => "Heavy",
+    }
+}
+
 const FOCUS_ID: &str = "nemo_monitor_focus";
 
 pub fn focus(ctx: &eframe::egui::Context, target: nemo_monitor_core::state::Target, reason: impl Into<String>) {

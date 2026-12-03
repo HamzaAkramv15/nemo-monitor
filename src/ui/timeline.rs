@@ -252,12 +252,24 @@ mod tests {
     }
 
     #[test]
+    fn older_samples_fill_only_the_time_before_the_first_recorded_reading() {
+        let smp = |ts: u64, cpu: f32| nemo_monitor_core::history::Sample { ts, cpu, mem: 50.0, load1: 1.0, psi: -1.0, ..Default::default() };
+        let old = legacy_points(&[smp(100, 5.0), smp(160, 6.0), smp(400, 7.0)], "legacy.cpu");
+        assert_eq!(old.len(), 3);
+        let rec = vec![p(300_000, 9.0)];
+        let (all, n_store, n_old) = merged(rec, old, 0, 1_000_000);
+        assert_eq!((n_store, n_old, all.len()), (1, 2, 3), "the sample at 400 s overlaps the recording and is dropped");
+        assert!(all.windows(2).all(|w| w[0].at_ms <= w[1].at_ms), "in time order");
+        assert!(legacy_points(&[smp(1, 1.0)], "mem.psi.some.avg10").is_empty(), "a reading the old file did not record is not invented");
+    }
+
+    #[test]
     fn the_choices_follow_the_readings_the_machine_has() {
         use nemo_monitor_core::metric::Metric;
         let mut env = Env::default();
-        assert!(choices(&env).is_empty());
+        assert!(choices(&env, &[]).is_empty());
         env.latest = vec![Metric::ok("cpu.load1", "l", 1.0, Unit::Count, "t", 1), Metric::ok("temp.coretemp.package_id_0", "t", 50.0, Unit::Celsius, "t", 1), Metric::ok("disk.nvme0n1.util_pct", "d", 2.0, Unit::Percent, "t", 1), Metric::gone("bat.power_w", "b", Unit::Watt, "t", "x", 1)];
-        let c = choices(&env);
+        let c = choices(&env, &[]);
         let ids: Vec<&str> = c.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(ids, ["cpu.load1", "temp.coretemp.package_id_0", "disk.nvme0n1.util_pct"], "an unavailable reading is not offered as a chart");
     }

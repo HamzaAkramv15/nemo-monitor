@@ -112,7 +112,7 @@ fn slow(i: &Input) -> Answer {
         a.evidence.push(ev("Waiting for memory (10 s)", fmt(p, Unit::Percent)));
         if p >= 10.0 {
             found.push(format!("Memory: programs wait for memory {p:.0} % of the time"));
-            a.causes.push("Not enough free memory: the system is reclaiming memory or swapping".into());
+            a.causes.push("Not enough free memory: programs have to wait while the system makes room".into());
             if let Some((n, b)) = i.top_mem.first() {
                 a.causes.push(format!("The biggest user is {n} ({})", crate::metric::bytes(*b as f64)));
             }
@@ -156,8 +156,11 @@ fn slow(i: &Input) -> Answer {
     } else {
         a.ruled_out.push("No heat slowdown in the last 15 minutes".into());
     }
-    if let Some(m) = val(i.cur, "swap.used_pct") {
-        a.evidence.push(ev("Swap in use", fmt(m, Unit::Percent)));
+    // swap that is merely in use says nothing about slowness (it is normal for it to hold old pages); it is shown only next to real waiting for memory
+    if psi.is_some_and(|p| p >= 10.0) {
+        if let Some(m) = val(i.cur, "swap.used_pct") {
+            a.evidence.push(ev("Swap in use (context: memory is being waited for)", fmt(m, Unit::Percent)));
+        }
     }
     if found.is_empty() {
         a.verdict = Verdict::NothingFound;
@@ -376,7 +379,7 @@ fn disk(i: &Input) -> Answer {
         let r = g("read_bps").unwrap_or(0.0);
         a.causes.push(if w > r * 2.0 { "Mostly writing: a download, an update, a build, or a program saving a lot".to_string() } else if r > w * 2.0 { "Mostly reading: a search or index, a scan, a large file being opened, or the system paging memory back in".to_string() } else { "Reading and writing at the same time".to_string() });
         if val(i.cur, "mem.psi.some.avg10").is_some_and(|p| p >= 10.0) {
-            a.causes.push("Memory is short: the system is also swapping, which loads the disk".into());
+            a.causes.push("Memory is short: programs are waiting for it, and making room adds work for the disk".into());
         }
         if g("kind").is_none() && i.cur.iter().any(|m| m.id == format!("disk.{dev}.kind") && m.text.as_deref() == Some("spinning disk")) {
             a.causes.push("It is a spinning disk: many small requests make it slow by nature".into());
