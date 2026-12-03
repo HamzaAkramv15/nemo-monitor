@@ -595,7 +595,7 @@ fn slow_loop(shared: SharedRef, ctx: Repaint) {
         // Expensive things on the first round and then rarely.
         let hardware = if n % 50 == 0 { read_hardware() } else { old_hw };
         let drives = if n % 10 == 0 { read_drives() } else { old_drives };
-        let (startup, failed) = if n % 5 == 0 { (read_startup(), if std::env::var("NEMO_MONITOR_FAKE_FAILED").is_ok() { crate::linux::fake_failed() } else if cfg!(target_os = "linux") { crate::linux::failed_units() } else { vec![] }) } else { old_startup };
+        let (startup, failed) = if n % 5 == 0 { (read_startup(), if std::env::var("NEMO_MONITOR_FAKE_FAILED").is_ok_and(|v| v == "1") { crate::linux::fake_failed() } else if cfg!(target_os = "linux") { crate::linux::failed_units() } else { vec![] }) } else { old_startup };
         let mut bat = bat_now;
         if let Some(b) = bat.as_mut() {
             b.on_ac = on_ac;

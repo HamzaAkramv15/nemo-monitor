@@ -10,7 +10,7 @@ It answers the questions people actually have: *Is my computer okay? What is usi
 
 ## What it does
 
-**Overview.** A verdict you can trust, the four resource tiles (speed, memory, storage, internet), a "Why?" on each, and the busiest programs, each one a link to it in Processes. The verdict names the findings that cause it; it never calls a computer unhealthy because Linux is using its memory well (see *Memory* below).
+**Overview.** A verdict you can trust (the Nemo desktop's own findings are a separate card below it, only on a Nemo desktop), the four resource tiles (speed, memory, storage, internet), a "Why?" on each, and the busiest programs, each one a link to it in Processes. The verdict names the findings that cause it; it never calls a computer unhealthy because Linux is using its memory well (see *Memory* below).
 
 **Processes.** Every program, grouped by application or one by one (the selection is kept when you switch). Search, sort, and filter by what a process *is*: an app, part of the system, a background service, an app helper, a command-line program, or unknown. The class comes from evidence, strongest first, and says how sure it is (confirmed or inferred): the kernel, the systemd control group the process lives in, a known-program table, and only then where its file is. An executable in `/usr/bin` is not an application because of that; a command run in a terminal is not an application because it lives in the terminal's group. The inspector shows the evidence, the unit, the package that owns the file (asked of `rpm`, `dpkg` or `pacman`, on demand), lineage, resources over time, command line and sockets, and the real memory of an application (proportional set size, so shared libraries are not counted once per process). Actions: end, pause, resume, lower priority, force end. A policy refuses PID 1, this monitor, the session's critical components and other users' processes, and a disabled button says why.
 
@@ -70,7 +70,7 @@ Requires Rust to build. At run time it uses `/proc`, `/sys`, `ss`, `systemctl`, 
 
 ## How it stays light
 
-The window reads its numbers every few seconds and does no work for pages you are not on. The recorder's pass over the real machine is tested to stay under 25 ms (`core/src/recorder.rs`, test `cost`), and the background recorder passes once a minute. Per-process classification reads one file per new process and is remembered for as long as the process lives.
+At rest the monitor uses about 1.4 % of one core (measured: 4.0 % before it stopped reading every thread of every program each second), and its memory grows by roughly 3 MB in ten minutes (a 10-minute run, thread and file-handle counts steady). The window reads its numbers every few seconds and does no work for pages you are not on. The recorder's pass over the real machine is tested to stay under 25 ms (`core/src/recorder.rs`, test `cost`), and the background recorder passes once a minute. Per-process classification reads one file per new process and is remembered for as long as the process lives.
 
 ## Honest limits
 
@@ -78,6 +78,7 @@ The window reads its numbers every few seconds and does no work for pages you ar
 - A drive's health (S.M.A.R.T.), the processor's own power and the memory modules' type and speed need an administrator. The page says so and shows the command to run yourself.
 - Intel graphics load is an estimate from idle residency; AMD and NVIDIA numbers come from the driver and `nvidia-smi`.
 - The process class is inferred, and marked with a `?`, when the system gives no stronger evidence; where nothing is known it says Unknown.
+- Not tested with a real screen reader (Orca) or on a discharging battery; the accessibility tree is covered by a test, the battery cost is not measured.
 - Developed and tested on Fedora with an Intel laptop and a hybrid-graphics machine whose dedicated card is switched off by the firmware. AMD and an awake NVIDIA card are covered by tests on fake sysfs trees, not by hardware.
 
 ## Development
@@ -91,8 +92,9 @@ cargo build --release
 - `src/` is the egui window. `px/` is an experiment drawing the same core with `nemo-px` (not used by the launcher).
 - **Driving the real window:** `NEMO_MONITOR_SCRIPT=steps.txt NEMO_MONITOR_SHOTS=dir` runs a script of `click TEXT`, `key Alt+3`, `level 2`, `select NAME`, `has TEXT`, `shot NAME`… with genuine pointer and key events, and saves pictures. The process actions, the recording switch, the navigation and every page were checked this way.
 - Other switches: `NEMO_MONITOR_TAB=`, `NEMO_MONITOR_LEVEL=`, `NEMO_MONITOR_LANG=`, `NEMO_MONITOR_THEME=light|dark`, `NEMO_MONITOR_SIZE=WxH`.
-- Docs: [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) (what the first audit found and what was done), [`docs/PHASE2.md`](docs/PHASE2.md) (what was recovered, added and what is still open), [`docs/AUDIT.md`](docs/AUDIT.md) (the first audit of the fork).
+- Docs: [`docs/UX-AUDIT.md`](docs/UX-AUDIT.md) (what the first audit found and what was done), [`docs/PHASE3.md`](docs/PHASE3.md) (consistency round: what each fix was checked with, and what is still unchecked), [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md), [`docs/PHASE2.md`](docs/PHASE2.md) (what was recovered, added and what is still open), [`docs/AUDIT.md`](docs/AUDIT.md) (the first audit of the fork).
 
 ## Credit and licence
 
 A fork of [TaskLens](https://github.com/ahmedido8090-art/TaskLens), an Operating Systems course project by Ahmed and friends (its original README is kept in [`docs/UPSTREAM-README.md`](docs/UPSTREAM-README.md)). The upstream repository carries no licence file, so the original code stays the property of its authors; this fork is published with their knowledge. The bundled fonts are Noto Sans (SIL OFL, `assets/OFL-notosans.txt`) and Tiny5 (SIL OFL).
+

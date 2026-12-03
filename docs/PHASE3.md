@@ -22,6 +22,10 @@ What this round changed, how each change was checked, and what is still only che
 | What changed since yesterday | Check-up card: start-up entries added/removed, services failed/recovered, memory behaviour. Names only, one note a day, kept only while history is on, erased with the history | Unit |
 | Notifications | Evaluated, not built: see `NOTIFICATIONS.md` | — |
 
+## Run-time numbers
+
+Nested session, same page, old and new binary one after the other: Overview 4.04 % → 1.44 %, Processes 4.13 % → 1.69 %, Performance 4.00 % → 1.47 % of one core. A 10-minute run on the Technical Overview: 1.74 % of a core, memory 123.3 → 126.5 MB (+3 MB, slowing), 15 threads and about 490 open files throughout.
+
 ## Still open
 
 - Real-hardware checks: AMD, awake NVIDIA, hybrid switching, a discharging battery. Battery cost was not measured (the machine was on mains).

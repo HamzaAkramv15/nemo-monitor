@@ -219,14 +219,18 @@ pub fn run(s: &Snapshot, slow: &Slow, h: &History, th: &Thresholds) -> Vec<Check
     out.push(c);
 
     let ratio = s.load.0 as f32 / ncores;
-    let sev = if ratio >= th.load_bad { Sev::Bad } else if ratio >= th.load_warn { Sev::Warn } else { Sev::Good };
-    let mut c = Check::new("load", Cat::Processor, sev, match sev {
-        Sev::Good => "Work queue is short",
-        Sev::Warn => "Tasks are queuing for the processor",
+    // a high load average with a mostly idle processor is not a queue for the processor: the average also counts tasks that wait for the disk or the network
+    let idle_cpu = cpu30 < 30.0;
+    let raw = if ratio >= th.load_bad { Sev::Bad } else if ratio >= th.load_warn { Sev::Warn } else { Sev::Good };
+    let sev = if raw != Sev::Good && idle_cpu { Sev::Note } else { raw };
+    let mut c = Check::new("load", Cat::Processor, sev, match (raw, idle_cpu) {
+        (Sev::Good, _) => "Work queue is short",
+        (_, true) => "Load average is high, but the processor is mostly idle",
+        (Sev::Warn, _) => "Tasks are queuing for the processor",
         _ => "A long queue of tasks is waiting for the processor",
     });
-    c.short = if sev == Sev::Good { "Nothing is waiting in line.".into() } else { "Programs are waiting for their turn.".into() };
-    c.b = if sev == Sev::Good { "Programs get their turn on the processor straight away.".into() } else { "More programs want the processor than it can serve at once, so some wait in line. This is why things stutter.".into() };
+    c.short = if sev == Sev::Good { "Nothing is waiting in line.".into() } else if idle_cpu { "Tasks wait for something other than the processor.".into() } else { "Programs are waiting for their turn.".into() };
+    c.b = if sev == Sev::Good { "Programs get their turn on the processor straight away.".into() } else if idle_cpu { "The processor itself has plenty of room. The queue figure also counts programs that are waiting for the disk or the network, so it does not mean the processor is the problem.".into() } else { "More programs want the processor than it can serve at once, so some wait in line. This is why things stutter.".into() };
     c.i = format!("Load average is {:.2} (1 min) on {} cores, or {:.2} per core. Below 1.0 per core means no queueing; above it, tasks wait.", s.load.0, s.cores.len(), ratio);
     c.a = format!("loadavg {:.2} {:.2} {:.2}; normalised by {} logical cores = {:.2}. The system counts runnable plus uninterruptible threads (unlike Linux it excludes some I/O waits), so a high load with low CPU% suggests contention on a lock or I/O. Compare with `top -l 2 -n 0`.", s.load.0, s.load.1, s.load.2, s.cores.len(), ratio);
     c = c.ev("Load average 1/5/15", format!("{:.2} / {:.2} / {:.2}", s.load.0, s.load.1, s.load.2), "-", "getloadavg(3)")
