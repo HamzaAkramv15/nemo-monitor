@@ -206,6 +206,24 @@ fn kind_of_proc(p: &ProcInfo) -> Kind {
     classify::classify_cached(p).kind
 }
 
+/// what became of the process a finding was about
+enum Found<'a> {
+    /// the same process: same number AND same start time
+    Yes(&'a ProcInfo),
+    /// the number is now another program's (the process ended and the number was reused)
+    Reused,
+    /// no process has that number
+    Ended,
+}
+
+fn find_target(procs: &[ProcInfo], pid: u32, start_time: u64) -> Found<'_> {
+    match procs.iter().find(|p| p.pid == pid) {
+        Some(p) if start_time == 0 || p.start_time == start_time => Found::Yes(p),
+        Some(_) => Found::Reused,
+        None => Found::Ended,
+    }
+}
+
 fn hash_str(s: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
@@ -254,8 +272,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
         match f.target {
             nemo_monitor_core::state::Target::Process { pid, start_time, name } => {
                 // the process is identified by its number AND the time it started: a number alone may now belong to another program
-                match c.snap.procs.iter().find(|p| p.pid == pid) {
-                    Some(p) if start_time == 0 || p.start_time == start_time => {
+                match find_target(&c.snap.procs, pid, start_time) {
+                    Found::Yes(p) => {
                         // nothing may hide it: no search, no class or owner filter, and the process view (where every process has its own row)
                         st.search.clear();
                         st.kind = None;
@@ -266,8 +284,8 @@ pub fn show(ui: &mut Ui, c: &Ctx, st: &mut ProcState) {
                         crate::table::scroll_to_row(pid as u64);
                         st.why = Some((f.reason, pid, p.start_time));
                     }
-                    Some(_) => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended, and its number now belongs to a different program, which is not selected.", &[&name, &pid.to_string()])),
-                    None => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended.", &[&name, &pid.to_string()])),
+                    Found::Reused => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended, and its number now belongs to a different program, which is not selected.", &[&name, &pid.to_string()])),
+                    Found::Ended => st.notice = Some(crate::i18n::trf("The process \"{}\" (number {}) has ended.", &[&name, &pid.to_string()])),
                 }
             }
             nemo_monitor_core::state::Target::App { name } => {
@@ -1158,5 +1176,23 @@ fn end_process(pid: u32) -> Result<String, String> {
                 Err(format!("Could not stop {}.", name))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    fn p(pid: u32, start: u64, name: &str) -> ProcInfo {
+        ProcInfo { pid, start_time: start, name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_process_is_found_by_number_and_start_time_never_by_name() {
+        let procs = vec![p(10, 1000, "worker"), p(11, 1000, "worker"), p(12, 2000, "other")];
+        assert!(matches!(find_target(&procs, 11, 1000), Found::Yes(x) if x.pid == 11), "two processes with the same name: the right one");
+        assert!(matches!(find_target(&procs, 12, 0), Found::Yes(_)), "a target with no start time recorded matches by number");
+        assert!(matches!(find_target(&procs, 10, 999), Found::Reused), "the number now belongs to a program that started at another time");
+        assert!(matches!(find_target(&procs, 99, 1000), Found::Ended), "no such number");
     }
 }

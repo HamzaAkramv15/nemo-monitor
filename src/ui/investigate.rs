@@ -276,3 +276,73 @@ fn unusual(ui: &mut Ui, env: &Env) {
         dim(ui, tr("Nothing is unusual for this hour."));
     }
 }
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    fn loading(st: &mut InvState, id: &'static str) -> mpsc::Sender<Option<String>> {
+        let (tx, rx) = mpsc::channel();
+        st.gen += 1;
+        st.rx = Some((st.gen, rx));
+        st.loading = Some(Loading { id, gen: st.gen, started: std::time::Instant::now() });
+        tx
+    }
+
+    #[test]
+    fn a_finished_measurement_clears_the_waiting_and_is_remembered() {
+        let env = Env::default();
+        let mut st = InvState::default();
+        let tx = loading(&mut st, "boot");
+        tx.send(Some("Startup finished in 5 s".into())).unwrap();
+        st.poll(&env);
+        assert!(st.loading.is_none() && st.rx.is_none(), "the spinner has nothing to wait for");
+        assert!(st.boot_text.is_some(), "the measurement is kept for the next minute");
+    }
+
+    #[test]
+    fn a_failed_measurement_ends_the_waiting_and_says_so() {
+        let env = Env::default();
+        let mut st = InvState::default();
+        let tx = loading(&mut st, "boot");
+        tx.send(None).unwrap();
+        st.poll(&env);
+        assert!(st.loading.is_none());
+        assert!(st.note.is_some(), "the person is told the answer is based on less");
+        assert!(st.boot_text.is_none(), "a failure is not remembered as a result");
+    }
+
+    #[test]
+    fn a_thread_that_died_does_not_leave_the_spinner_running() {
+        let env = Env::default();
+        let mut st = InvState::default();
+        let tx = loading(&mut st, "boot");
+        drop(tx);
+        st.poll(&env);
+        assert!(st.loading.is_none() && st.note.is_some());
+    }
+
+    #[test]
+    fn a_measurement_that_takes_too_long_is_given_up_on() {
+        let env = Env::default();
+        let mut st = InvState::default();
+        let _tx = loading(&mut st, "boot");
+        st.loading.as_mut().unwrap().started = std::time::Instant::now() - BOOT_TIMEOUT - std::time::Duration::from_secs(1);
+        st.poll(&env);
+        assert!(st.loading.is_none(), "the timeout ends the waiting");
+        assert!(st.note.is_some());
+    }
+
+    #[test]
+    fn the_result_of_an_older_question_never_overwrites_the_newer_one() {
+        let env = Env::default();
+        let mut st = InvState::default();
+        let old = loading(&mut st, "boot");
+        // another question is asked: the old attempt's channel is dropped and a new attempt is current
+        let _new = loading(&mut st, "hot");
+        old.send(Some("late answer".into())).ok();
+        st.poll(&env);
+        assert!(st.boot_text.is_none(), "the late result was not taken");
+        assert_eq!(st.loading.as_ref().map(|l| l.id), Some("hot"), "the current question is still the one being waited for");
+    }
+}
