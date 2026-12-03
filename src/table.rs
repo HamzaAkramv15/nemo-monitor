@@ -74,14 +74,19 @@ pub fn table(
     let fixed: f32 = cols.iter().map(|c| c.width).sum();
     let avail = ui.available_width();
     let needed = fixed + 130.0 + 16.0;
+    // a little too wide: the fixed columns give up to a quarter of their width before the table resorts to scrolling sideways
+    let scale = ((avail - 16.0 - 130.0) / fixed.max(1.0)).clamp(0.75, 1.0);
+    if needed > avail && scale < 1.0 && fixed * scale + 130.0 + 16.0 <= avail + 0.5 {
+        return table_body(ui, cols, rows, selected, sort, height, avail, scale);
+    }
     if needed > avail {
         // Too many columns for the space: scroll sideways instead of overlapping.
         ScrollArea::horizontal().id_salt("table_h").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_width(needed);
-            table_body(ui, cols, rows, selected, sort, height - 14.0, needed)
+            table_body(ui, cols, rows, selected, sort, height - 14.0, needed, 1.0)
         }).inner
     } else {
-        table_body(ui, cols, rows, selected, sort, height, avail)
+        table_body(ui, cols, rows, selected, sort, height, avail, 1.0)
     }
 }
 
@@ -93,13 +98,14 @@ fn table_body(
     sort: (usize, bool),
     height: f32,
     total_w: f32,
+    scale: f32,
 ) -> Out {
     let mut out = Out::default();
     let gutter = if rows.iter().any(|r| r.check.is_some()) { 32.0 } else { 0.0 };
-    let fixed: f32 = cols.iter().map(|c| c.width).sum::<f32>() + gutter;
+    let fixed: f32 = cols.iter().map(|c| c.width * scale).sum::<f32>() + gutter;
     let flex_n = cols.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
     let flex_w = ((total_w - fixed - 16.0) / flex_n).max(90.0);
-    let widths: Vec<f32> = cols.iter().map(|c| if c.width == 0.0 { flex_w } else { c.width }).collect();
+    let widths: Vec<f32> = cols.iter().map(|c| if c.width == 0.0 { flex_w } else { c.width * scale }).collect();
 
     // header
     let (hr, _) = ui.allocate_exact_size(vec2(total_w, 30.0), Sense::hover());
@@ -112,6 +118,9 @@ fn table_body(
         let color = if sort.0 == i { c_accent() } else { c_dim() };
         let (pos, al) = if c.right { (pos2(cell.right() - 10.0, cell.center().y), Align2::RIGHT_CENTER) } else { (pos2(cell.left(), cell.center().y), Align2::LEFT_CENTER) };
         ui.painter().text(pos, al, format!("{}{}", c.title, arrow), FontId::proportional(12.5), color);
+        let spoken = format!("{} {}", crate::i18n::tr("Sort by"), crate::i18n::tr(c.title));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, spoken.clone()));
+        crate::widgets::focus_ring(ui, &resp, cell);
         if resp.clicked() {
             out.sort_col = Some(i);
         }
@@ -165,6 +174,11 @@ fn table_body(
             // the row has a name for a screen reader: its first cell, then the others
             let spoken = row.cells.iter().map(|c| match c { Cell::T(t) | Cell::C(t, _) | Cell::Bar(_, _, t) => t.as_str() }).collect::<Vec<_>>().join(", ");
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, spoken.clone()));
+            crate::widgets::focus_ring(ui, &resp, rect);
+            // Enter or Space on a focused row selects it, like a click
+            if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)) {
+                out.clicked = Some(row.id);
+            }
             let mut x = rect.left() + 10.0;
             let mut toggled_here = false;
             if let Some(ch) = row.check {
@@ -236,4 +250,34 @@ fn table_body(
         }
     });
     out
+}
+
+#[cfg(test)]
+mod a11y_tests {
+    use super::*;
+
+    /// what a screen reader is given: the accessibility tree egui builds for chips, toggles, a table header and its rows
+    #[test]
+    fn controls_and_rows_have_names_and_states_for_a_screen_reader() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cols = [Col { title: "Name", width: 0.0, right: false, help: "" }, Col { title: "PID", width: 60.0, right: true, help: "" }];
+        let rows = vec![Row { check: None, id: 1, cells: vec![Cell::T("firefox".into()), Cell::T("4242".into())] }, Row { check: None, id: 2, cells: vec![Cell::T("kitty".into()), Cell::T("77".into())] }];
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::widgets::chips(ui, &["All", "Apps"], 1, egui::Color32::WHITE);
+                crate::widgets::toggle(ui, "Group by app", true);
+                table(ui, &cols, &rows, Some(2), (0, false), 200.0);
+            });
+        });
+        let update = out.platform_output.accesskit_update.expect("the accessibility tree is produced");
+        let named: Vec<(String, bool)> = update.nodes.iter().filter_map(|(_, n)| n.label().map(|l| (l.to_string(), n.toggled() == Some(egui::accesskit::Toggled::True) || n.is_selected() == Some(true)))).collect();
+        let has = |s: &str| named.iter().any(|(l, _)| l.contains(s));
+        assert!(has("All") && has("Apps"), "chips are named: {named:?}");
+        assert!(has("Group by app"), "the toggle is named");
+        assert!(has("Sort by Name") && has("Sort by PID"), "sortable headers say what they do: {named:?}");
+        assert!(named.iter().any(|(l, sel)| l.contains("kitty") && l.contains("77") && *sel), "the selected row is named by its cells and says it is selected: {named:?}");
+        assert!(named.iter().any(|(l, sel)| l == "Apps" && *sel), "the current chip says it is selected");
+        assert!(named.iter().any(|(l, sel)| l == "All" && !*sel), "the others say they are not");
+    }
 }

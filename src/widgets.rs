@@ -434,6 +434,13 @@ pub fn stats_row(ui: &mut Ui, data: &VecDeque<f32>, window: usize, fmt: &dyn Fn(
 // ---------------------------------------------------------------- controls & numbers
 
 /// Segmented chip row; returns the new index if changed.
+/// the ring that shows where the keyboard is: custom-painted controls (rows, sidebar entries) draw it themselves, the standard buttons already do
+pub fn focus_ring(ui: &Ui, resp: &egui::Response, rect: Rect) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect.shrink(1.0), CornerRadius::same(4), Stroke::new(2.0_f32, c_accent()), egui::StrokeKind::Inside);
+    }
+}
+
 pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Option<usize> {
     let mut out = None;
     ui.horizontal_wrapped(|ui| {
@@ -446,6 +453,9 @@ pub fn chips(ui: &mut Ui, labels: &[&str], current: usize, color: Color32) -> Op
                 .stroke(Stroke::new(1.0_f32, if on { color } else { c_border() }))
                 .corner_radius(CornerRadius::same(radius().min(3)));
             let r = ui.add(b);
+            // a screen reader hears which of the choices is the current one
+            let spoken = crate::i18n::tr(l).to_string();
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, spoken.clone()));
             crate::drive::reg(l, r.rect);
             if r.clicked() {
                 out = Some(i);
@@ -546,6 +556,7 @@ pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> egui::Response {
         (c_btn(), c_btn_border(), c_dim())
     };
     let r = ui.add(egui::Button::new(RichText::new(crate::i18n::tr(text)).size(13.0).color(col)).fill(fill).stroke(Stroke::new(1.5_f32, stroke)).min_size(vec2(0.0, 30.0)));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, crate::i18n::tr(text).to_string()));
     crate::drive::reg(text, r.rect);
     r
 }

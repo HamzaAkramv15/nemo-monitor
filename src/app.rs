@@ -287,7 +287,12 @@ impl App {
                         ui.painter().rect_filled(Rect::from_center_size(c, vec2(16.0, 16.0)), CornerRadius::ZERO, worst);
                         ui.painter().text(c, Align2::CENTER_CENTER, attention.to_string(), FontId::proportional(11.0), c_on_accent());
                     }
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, sec.name()));
+                    let spoken = if sec == Section::Checkup && attention > 0 { format!("{}, {} {}", crate::i18n::tr(sec.name()), attention, crate::i18n::tr("need attention")) } else { crate::i18n::tr(sec.name()).to_string() };
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, spoken.clone()));
+                    crate::widgets::focus_ring(ui, &resp, rect);
+                    if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)) {
+                        open = Some(self.last.get(&sec).copied().unwrap_or(sec.home()));
+                    }
                     if resp.clicked() {
                         open = Some(self.last.get(&sec).copied().unwrap_or(sec.home()));
                     }
@@ -307,6 +312,8 @@ impl App {
                         ui.painter().text(rect.left_center() + vec2(32.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr("settings"), FontId::proportional(13.0), if sel { c_text() } else { c_dim() });
                     }
                     crate::drive::reg("nav Settings", rect);
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, crate::i18n::tr("Settings").to_string()));
+                    crate::widgets::focus_ring(ui, &resp, rect);
                     if resp.on_hover_text(crate::i18n::tr("Settings")).clicked() {
                         open = Some(Tab::Settings);
                     }

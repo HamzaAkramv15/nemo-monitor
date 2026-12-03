@@ -505,7 +505,10 @@ fn advanced(ui: &mut Ui, c: &Ctx, st: &mut DiagState, goto: &mut Goto) {
                         icons::square(ui.painter(), rect.left_center() + vec2(14.0, 0.0), 14.0, sev_icon(ch.sev), sev_color(ch.sev));
                         let p = ui.painter().with_clip_rect(rect);
                         p.text(rect.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, &ch.title, egui::FontId::proportional(12.5), if on { c_text() } else { c_dim() });
-                        if resp.clicked() {
+                        let spoken = format!("{}: {}", ch.sev.label(), ch.title);
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, spoken.clone()));
+                        crate::widgets::focus_ring(ui, &resp, rect);
+                        if resp.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                             st.sel = Some(ch.id);
                         }
                     }
