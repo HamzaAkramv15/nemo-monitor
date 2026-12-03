@@ -342,7 +342,7 @@ pub fn explain_failure(u: &FailedUnit) -> String {
     format!("{what} {}", if u.user { "It is one of your own services: nothing else depends on it staying down, and it will not be started again by itself." } else { "It is one of the computer's own services." })
 }
 
-fn run_with_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
+pub fn run_with_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     let mut ch = std::process::Command::new(cmd).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().ok()?;
     let t0 = std::time::Instant::now();
     loop {

@@ -518,6 +518,14 @@ impl eframe::App for App {
         self.status_bar(ctx);
         self.header(ctx);
 
+        let mut inv_goto: ui::Goto = None;
+        if self.inv_open {
+            let env = self.env.clone();
+            ui::investigate::window(ctx, &env, &mut self.invest, self.level, &mut self.inv_open, &mut inv_goto);
+        }
+        if let Some(t) = inv_goto {
+            self.open(t);
+        }
         let mut goto: ui::Goto = None;
         egui::CentralPanel::default()
             .frame(Frame::new().fill(c_bg()).inner_margin(Margin { left: 22, right: 22, top: 6, bottom: 12 }))
@@ -593,14 +601,6 @@ impl eframe::App for App {
             });
         if std::mem::take(&mut self.hist_ui.goto_settings) {
             self.open(Tab::Settings);
-        }
-        let mut inv_goto: ui::Goto = None;
-        if self.inv_open {
-            let env = self.env.clone();
-            ui::investigate::window(ctx, &env, &mut self.invest, self.level, &mut self.inv_open, &mut inv_goto);
-        }
-        if let Some(t) = inv_goto {
-            self.open(t);
         }
         self.why_window(ctx);
         self.toast_overlay(ctx);

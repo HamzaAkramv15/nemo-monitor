@@ -16,20 +16,39 @@ use crate::state::Tab;
 use crate::theme::*;
 use crate::widgets::*;
 
+/// What is being waited for: which question, and which attempt (an answer that arrives for an older attempt is thrown away, never shown).
+struct Loading {
+    id: &'static str,
+    gen: u64,
+    started: std::time::Instant,
+}
+
+/// how long the start-up measurement may take before the answer is given without it
+const BOOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[derive(Default)]
 pub struct InvState {
     pub answer: Option<Answer>,
-    asking: Option<&'static str>,
-    boot: Option<mpsc::Receiver<String>>,
-    boot_text: Option<String>,
+    /// the question that is waiting for a slow measurement (None: nothing is)
+    loading: Option<Loading>,
+    gen: u64,
+    rx: Option<(u64, mpsc::Receiver<Option<String>>)>,
+    /// the last start-up measurement and when it was taken (reused for a minute)
+    boot_text: Option<(std::time::Instant, String)>,
+    /// a sentence when the last measurement failed or took too long
+    note: Option<String>,
 }
 
-fn analyze() -> String {
-    let run = |args: &[&str]| std::process::Command::new("systemd-analyze").args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
-    let mut t = run(&[]);
+fn analyze() -> Option<String> {
+    use nemo_monitor_core::linux::run_with_timeout as run;
+    let t = run("systemd-analyze", &[], 8)?;
+    if t.trim().is_empty() {
+        return None;
+    }
+    let mut t = t;
     t.push('\n');
-    t.push_str(&run(&["blame"]).lines().take(15).collect::<Vec<_>>().join("\n"));
-    t
+    t.push_str(&run("systemd-analyze", &["blame"], 8).unwrap_or_default().lines().take(15).collect::<Vec<_>>().join("\n"));
+    Some(t)
 }
 
 fn run_one(env: &Env, id: &'static str, boot: Option<&str>) -> Option<Answer> {
@@ -39,20 +58,56 @@ fn run_one(env: &Env, id: &'static str, boot: Option<&str>) -> Option<Answer> {
 }
 
 impl InvState {
-    /// start an investigation; the answer appears in the window (the start-up one waits for `systemd-analyze` in a thread)
+    /// start an investigation. A new question replaces whatever was being waited for: the old attempt's result is ignored when it arrives.
     pub fn ask(&mut self, env: &Env, id: &'static str, ctx: &egui::Context) {
-        if id == "boot" && self.boot_text.is_none() {
+        self.gen += 1;
+        self.loading = None;
+        self.rx = None;
+        self.note = None;
+        self.answer = None;
+        let fresh = self.boot_text.as_ref().filter(|(t, _)| t.elapsed().as_secs() < 60).map(|(_, s)| s.clone());
+        if id == "boot" && fresh.is_none() {
             let (tx, rx) = mpsc::channel();
             let c = ctx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send(analyze());
                 c.request_repaint();
             });
-            self.boot = Some(rx);
-            self.asking = Some("boot");
-            self.answer = None;
+            self.rx = Some((self.gen, rx));
+            self.loading = Some(Loading { id: "boot", gen: self.gen, started: std::time::Instant::now() });
         } else {
-            self.answer = run_one(env, id, self.boot_text.as_deref());
+            self.answer = run_one(env, id, fresh.as_deref().filter(|_| id == "boot"));
+        }
+    }
+
+    /// collect a finished measurement, or give up on one that took too long or failed: in every case the question is answered (with less, and saying so)
+    fn poll(&mut self, env: &Env) {
+        let Some(l) = &self.loading else { return };
+        let (id, gen, started) = (l.id, l.gen, l.started);
+        let mut result: Option<Option<String>> = None;
+        if let Some((g, rx)) = &self.rx {
+            match rx.try_recv() {
+                Ok(t) if *g == gen => result = Some(t),
+                Ok(_) => {}
+                Err(mpsc::TryRecvError::Disconnected) => result = Some(None),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if result.is_none() && started.elapsed() > BOOT_TIMEOUT {
+            result = Some(None);
+        }
+        let Some(r) = result else { return };
+        self.loading = None;
+        self.rx = None;
+        match r {
+            Some(t) => {
+                self.answer = run_one(env, id, Some(&t));
+                self.boot_text = Some((std::time::Instant::now(), t));
+            }
+            None => {
+                self.note = Some(tr("The start-up measurement did not finish, so this answer is based on what the monitor already knew.").to_string());
+                self.answer = run_one(env, id, None);
+            }
         }
     }
 }
@@ -75,47 +130,58 @@ fn page_for(id: &str) -> (Tab, &'static str) {
     }
 }
 
-/// the investigation window; `open` is closed by its own close button
+/// the investigation: a panel beside the page (below it when the window is narrow), with its own scroll, so what it explains stays visible next to it
 pub fn window(ctx: &egui::Context, env: &Env, st: &mut InvState, level: Level, open: &mut bool, goto: &mut Goto) {
-    if let Some(rx) = &st.boot {
-        if let Ok(t) = rx.try_recv() {
-            st.boot_text = Some(t);
-            st.boot = None;
-            if st.asking == Some("boot") {
-                st.answer = run_one(env, "boot", st.boot_text.as_deref());
-                st.asking = None;
-            }
-        }
+    st.poll(env);
+    if st.loading.is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
     }
-    let mut w_open = *open;
-    egui::Window::new(RichText::new(tr("Find out why")).strong()).open(&mut w_open).collapsible(false).resizable(true).default_width(520.0).max_width(ctx.screen_rect().width() - 40.0).max_height(ctx.screen_rect().height() - 60.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+    let wide = ctx.screen_rect().width() >= 900.0;
+    let frame = egui::Frame::new().fill(c_sidebar()).stroke(egui::Stroke::new(1.0_f32, c_border())).inner_margin(egui::Margin::same(14));
+    let mut body = |ui: &mut Ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr("Find out why")).strong().size(16.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if small_btn(ui, "Close").clicked() {
+                    *open = false;
+                }
+            });
+        });
+        ui.add_space(S1);
+        egui::ScrollArea::vertical().id_salt("inv_scroll").auto_shrink([false, false]).show(ui, |ui| {
             // the other questions, so nothing that was a page before is lost
             ui.horizontal_wrapped(|ui| {
                 for (id, q) in inv::QUESTIONS {
-                    let on = st.answer.as_ref().is_some_and(|a| a.id == *id) || st.asking == Some(*id);
+                    let on = st.answer.as_ref().is_some_and(|a| a.id == *id) || st.loading.as_ref().is_some_and(|l| l.id == *id);
                     if toggle(ui, &tr(q), on).clicked() {
                         st.ask(env, id, ui.ctx());
                     }
                 }
             });
             ui.add_space(S2);
-            if st.asking.is_some() {
+            if st.loading.is_some() {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(14.0));
                     dim(ui, tr("Measuring the start with systemd-analyze…"));
                 });
             }
+            if let Some(n) = &st.note {
+                ui.add(egui::Label::new(RichText::new(n).color(c_warn())).wrap());
+            }
             if let Some(a) = st.answer.clone() {
                 answer(ui, &a, level, goto, open);
+            } else if st.loading.is_none() && st.note.is_none() {
+                dim(ui, tr("Pick a question above."));
             }
             if level != Level::Beginner {
                 unusual(ui, env);
             }
         });
-    });
-    if !w_open {
-        *open = false;
+    };
+    if wide {
+        egui::SidePanel::right("investigation").resizable(true).default_width(430.0).min_width(320.0).max_width(ctx.screen_rect().width() * 0.55).frame(frame).show(ctx, |ui| body(ui));
+    } else {
+        egui::TopBottomPanel::bottom("investigation").resizable(true).default_height(ctx.screen_rect().height() * 0.45).min_height(160.0).frame(frame).show(ctx, |ui| body(ui));
     }
 }
 
